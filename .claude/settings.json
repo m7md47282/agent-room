@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "deny": [
+      "Edit(config/risk.json)",
+      "Write(config/risk.json)",
+      "Bash(python3 -m trader unhalt*)",
+      "Bash(rm HALT*)",
+      "Bash(curl *)",
+      "Bash(wget *)",
+      "Read(.env)"
+    ]
+  }
+}

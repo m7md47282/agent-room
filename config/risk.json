@@ -1,0 +1,33 @@
+{
+  "_comment": "Hard limits enforced in code by trader/risk.py. Claude cannot override these at runtime; only a human editing this file can.",
+
+  "mode": "paper",
+  "live_enabled": false,
+
+  "starting_capital_usd": 100,
+  "capital_cap_usd": 100,
+
+  "max_positions": 3,
+  "max_position_pct": 30,
+  "min_cash_reserve_pct": 10,
+  "min_order_usd": 1,
+  "max_orders_per_day": 4,
+
+  "max_daily_loss_pct": 5,
+  "max_drawdown_pct": 20,
+  "stop_loss_pct": 8,
+
+  "universe": [
+    "SPY", "QQQ", "IWM", "DIA",
+    "XLK", "XLF", "XLE", "XLV", "XLI", "XLY", "XLP", "XLU",
+    "EFA", "EEM", "GLD", "TLT"
+  ],
+
+  "strategy": {
+    "sma_fast": 50,
+    "sma_slow": 200,
+    "mom_short_days": 63,
+    "mom_long_days": 126,
+    "hold_rank": 5
+  }
+}
