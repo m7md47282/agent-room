@@ -25,6 +25,7 @@ nav a{line-height:44px;opacity:.72}nav a[aria-current]{opacity:1;font-weight:700
 @keyframes show{from{opacity:0}}@keyframes rise{from{opacity:0;translate:0 40px}}@keyframes pop{from{transform:scale(0)}}
 .shopping #gl{touch-action:none}
 #behind{overflow:hidden}
+#splash i{position:fixed;inset:0;height:100lvh}
 #behind b{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-weight:800;line-height:.78;letter-spacing:-.055em;text-align:center;white-space:nowrap;font-variation-settings:"wdth" 125}
 #through{font-size:min(18vw,34vh);visibility:hidden}
 #behind #bigname{opacity:0;left:33%;top:27%;font-size:min(calc(92vw/var(--n)),40vh);color:color-mix(in srgb,var(--ink) 16%,var(--bg))}
@@ -32,7 +33,7 @@ nav a{line-height:44px;opacity:.72}nav a[aria-current]{opacity:1;font-weight:700
 
 .chapter{position:fixed;left:clamp(20px,6vw,96px);bottom:clamp(120px,20vh,190px);width:min(400px,calc(100vw - 40px));visibility:hidden;pointer-events:none;
   --q:0;transform:translateY(calc(var(--q)*-150px))}
-.chapter p{transform:translateY(calc(var(--q)*-90px));margin-top:14px;max-width:34ch}
+.chapter p{transform:translateY(calc(var(--q)*30px));margin-top:14px;max-width:34ch}
 .chapter h1,.chapter h2{font-weight:750;font-size:clamp(33px,4.3vw,58px);line-height:1;letter-spacing:-.035em;text-wrap:balance}
 .chapter a{pointer-events:auto;margin-top:22px}
 .hero,.mid{left:0;right:0;margin-inline:auto;text-align:center;width:min(620px,calc(100vw - 40px));bottom:104px}

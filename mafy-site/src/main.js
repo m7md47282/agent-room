@@ -102,25 +102,53 @@ function draw(now) {
   paths.forEach((el, n) => { const q = smooth(clamp(n % 2 ? drawn * 1.6 - .6 : drawn * 1.25)); el.style.strokeDasharray = `${q} 2`; el.style.opacity = q > .001 ? 1 : 0; });
   if (drawn < 1) return requestAnimationFrame(draw);
   document.body.classList.add('ready');
-  if (calm.matches || shop) finish(); else intro = { t: 0, n: 0, show: [6, 2, 8].filter(i => i !== cur).concat(cur) };
+  if (calm.matches || shop) finish(); else intro = { t: 0, n: 0, show: [6, 2, 8, 4, 1, 7, 3, 5].filter(i => i !== cur).slice(0, 6).concat(cur) };
   requestAnimationFrame(frame);
 }
 function finish() {
-  if (intro) { look = cur; hero.dye(COLORS[cur]); }
+  scene.environmentRotation.y = 0; chorus.forEach(g => { g.rotation.set(0, 0, 0); g.visible = false; });
   intro = null; document.body.classList.remove('intro'); document.body.classList.add('live');
 }
 for (const n of ['pointerdown', 'wheel', 'keydown']) addEventListener(n, () => { if (intro) rush = 3; }, { passive: true }); // impatient? play it faster
-const over = (t, a, b) => smooth(clamp((t - a) / (b - a)));
+const over = (t, a, b) => clamp((t - a) / (b - a));
+const glide = t => t * t * t * (t * (t * 6 - 15) + 10);
+// Shots of the opening. The camera dives to the lower-left corner (-45, -45), slides along the rim,
+// pulls far back while the colours change, then lands on the first scroll shot.
+const DIVE = { ...base, az: -45, el: -45, w: 5.6, tw: 4.6, x: -5.6, y: -1.1, z: -.5, roll: -16 };
+const SLIDE = { ...DIVE, az: -30, el: -37, w: 6.6, tw: 5.4, x: -3.6, y: -1.7, roll: -8 };
+const WIDE = { ...base, az: 20, el: 14, w: 58, tw: 44, z: -2, roll: 5 };
+const MOVES = [[.3, 1.4, FRONT, DIVE], [1.4, 2.25, DIVE, SLIDE], [2.25, 3.9, SLIDE, WIDE], [3.9, 5.5, WIDE, SHOTS[0]]];
+const BEATS = [1.2, 2.45, 2.78, 3.11, 3.44, 3.77, 4.2];
+const END = 5.5;
+function splash(c, slow) { // the page colour bursts out from behind the glasses
+  const d = document.createElement('i'); d.style.background = c.bg; $('#splash').append(d);
+  d.animate([{ clipPath: 'circle(0% at 50% 50%)' }, { clipPath: 'circle(75% at 50% 50%)' }], { duration: (slow ? 900 : 480) / rush, easing: 'cubic-bezier(.3,.1,.2,1)', fill: 'forwards' })
+    .onfinish = () => { rgb.bg.set(c.bg); requestAnimationFrame(() => requestAnimationFrame(() => d.remove())); };
+}
 function play(dt) {
   const t = intro.t += dt * rush, o = intro;
-  if (o.n < o.show.length && t > .1 + o.n * .72) { look = o.show[o.n++]; hero.dye(COLORS[look]); }
-  const e = over(t, .75, 3.5), s = lerpShot(FRONT, SHOTS[0], e);
-  s.az = mix(360, SHOTS[0].az, e); s.el += Math.sin(e * Math.PI) * 13; // one full turn
-  const near = Math.sin(e * Math.PI) * 3; s.w -= near; s.tw -= near;
-  s.fold = 1 - over(t, .7, 2);
-  s.drop = [0, 1].map(i => (1 - clamp((t - .25 - i * .16) / .75)) ** 3 * 34);
-  if (t > 3.5) finish();
+  while (o.n < BEATS.length && t > BEATS[o.n]) {
+    look = o.show[o.n]; hero.dye(COLORS[look]); splash(COLORS[look], !o.n || o.n === BEATS.length - 1); o.n++;
+  }
+  const [a, b, from, to] = MOVES.find(m => t < m[1]) || MOVES.at(-1), k = over(t, a, b);
+  // the slide keeps drifting between two fast moves, so the camera never stops dead
+  const e = from === DIVE ? k * .5 + glide(k) * .5 : glide(k), s = lerpShot(from, to, e);
+  for (const w of ['w', 'tw']) s[w] = from[w] * (to[w] / from[w]) ** e; // even zoom speed
+  scene.environmentRotation.y = Math.sin(over(t, .3, 2.6) * Math.PI) * 1.5; // light runs along the rim
+  o.ring = glide(over(t, 2.3, 3.7)) * (1 - glide(over(t, 3.95, 4.95)));
+  o.pace = t < 2.3 ? 1.1 : t > BEATS.at(-1) ? 1.5 : 4.2;
+  if (t >= END) finish();
   return s;
+}
+// Every colour leaves the middle pair, circles it, and drops back in.
+function ring(o) {
+  const tall = W / H < 1, rx = tall ? 13.5 : 21.5, ry = tall ? 27 : 11.5;
+  chorus.forEach((g, j) => {
+    const k = clamp(o.ring * 1.35 - (j % 3) * .11); g.visible = k > .01; if (!g.visible) return;
+    const q = j / chorus.length * Math.PI * 2 + o.t * .55 - (1 - k) * 1.8;
+    g.position.set(Math.cos(q) * rx * k, Math.sin(q) * ry * k, -3 - 6 * (1 - k)); g.scale.setScalar(.56 * k);
+    g.rotation.set(0, (1 - k) * 3 + Math.sin(q) * .35, 0);
+  });
 }
 
 async function start() {
@@ -175,7 +203,7 @@ function frame(now) {
   shopT += ((shop ? 1 : 0) - shopT) * ease(4.2); if (Math.abs(shopT - +shop) < .0005) shopT = +shop;
 
   const i = Math.min(N - 2, Math.floor(p)), f = p - i;
-  const film = lerpShot(SHOTS[i], SHOTS[i + 1], .86 * smooth(clamp((f - .16) / .68)) + .14 * f);
+  const film = lerpShot(SHOTS[i], SHOTS[i + 1], .86 * smooth(clamp(i ? (f - .16) / .68 : (f - .02) / .82)) + .14 * f);
   const V = VIEWS[view]; for (const k in base) shot[k] += (V[k] - shot[k]) * ease(4.5);
   let s = shopT === 0 ? film : shopT === 1 ? { ...shot } : lerpShot(film, shot, smooth(shopT));
   if (intro) s = play(dt);
@@ -195,8 +223,8 @@ function frame(now) {
     g.position.set(x - cx, y - cy, (1 - k) * -40); g.scale.setScalar(.4 + .6 * k); g.rotation.y = wave(x, y) + (1 - k) * 2.4;
   });
 
-  hero.tick(intro ? dt * 1.7 * rush : dt); hero.pose(s.fold, s.ex);
-  s.drop?.forEach((z, j) => hero.lenses[j].position.z += z);
+  hero.tick(intro ? dt * intro.pace * rush : dt); hero.pose(s.fold, s.ex);
+  if (intro) ring(intro);
   settle = intro ? 0 : settle + (1 - settle) * ease(1.5);
   rig.rotation.set(pitch * smooth(shopT), wave(cx, cy) + yaw * smooth(shopT), 0);
   hero.position.y = Math.sin(t * 1.1) * .12 * idle * (1 - a) * settle;
@@ -207,7 +235,7 @@ function frame(now) {
   aim(s, sx * 5 * (1 - a * .5) * settle, sy * 3 * settle);
 
   // page colour
-  const c = COLORS[look]; for (const k in rgb) rgb[k].lerp(tmp.set(c[k]), ease(intro ? 7 * rush : 5));
+  const c = COLORS[look]; for (const k in rgb) if (!intro || k !== 'bg') rgb[k].lerp(tmp.set(c[k]), ease(5));
   const css = (a, b) => tmp.copy(a).lerp(b, smooth(clamp(s.b))).getStyle(), root = document.documentElement.style;
   root.setProperty('--bg', css(rgb.bg, rgb.pale)); root.setProperty('--ink', tmp.copy(s.b > .5 ? rgb.dark : rgb.ink).getStyle());
 
