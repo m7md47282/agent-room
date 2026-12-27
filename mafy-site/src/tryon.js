@@ -1,0 +1,150 @@
+// Virtual try-on. The camera picture is processed on the device and never leaves it.
+import * as THREE from 'three';
+
+const $ = s => document.querySelector(s);
+const cam = new THREE.PerspectiveCamera(63, 1, .5, 400); // the lens the face tracker assumes
+const head = new THREE.Group(), wear = new THREE.Group(), M = new THREE.Matrix4();
+const P = new THREE.Vector3(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
+const hide = new THREE.MeshBasicMaterial({ colorWrite: false });
+let mesh, tracker, loading, stream, video, busy = false, photo = null, seen = 0, session = 0, api, lit = 1;
+export const ar = { on: false, mirror: false, face: false };
+
+// api: { scene, rig, home(), W(), H(), render(cam) }
+export function setup(a) {
+  api = a;
+  mesh = new THREE.Mesh(new THREE.BufferGeometry(), hide); mesh.frustumCulled = false; mesh.renderOrder = -5;
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 24), hide); // hides the arms behind the head
+  skull.scale.set(7, 10.5, 9); skull.position.set(0, 1.5, -5.2); skull.renderOrder = -5;
+  head.add(mesh, skull, wear); head.visible = false; api.scene.add(head);
+  $('#arclose').onclick = () => { location.hash = '#shop'; };
+  $('#arcam').onclick = camera;
+  $('#arfile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) still(f); };
+  $('#arsnap').onclick = snap;
+  $('#arback').onclick = () => { $('#arshot').hidden = true; };
+  $('#arsave').onclick = save;
+}
+const say = t => { $('#arsay').textContent = t; };
+function sheet(show, text) { $('#arsheet').hidden = !show; if (text) $('#arwhy').textContent = text; if (show) say(''); $('#ar').classList.toggle('live', !show); }
+
+export function open() {
+  ar.on = true; ar.face = false; head.visible = false; $('#ar').hidden = false; $('#arshot').hidden = true;
+  wear.add(api.rig); sheet(true);
+}
+export function close() {
+  ar.on = false; session++; stop(); photo = null; head.visible = false; api.home(); $('#ar').hidden = true;
+  $('#gl').style.transform = ''; $('#arcv').getContext('2d').clearRect(0, 0, 1e4, 1e4);
+}
+function stop() { stream?.getTracks().forEach(t => t.stop()); stream = null; busy = false; }
+
+function load() {
+  return loading ||= Promise.race([fetchTracker(), new Promise((_, no) => setTimeout(() => no(new Error('slow')), 60000))])
+    .catch(e => { loading = null; tracker = null; throw e; });
+}
+async function fetchTracker() {
+  const res = await fetch('ar/model.json'); if (!res.ok) throw new Error('model');
+  const model = await res.json(), urls = {};
+  for (const f in model) urls[f] = URL.createObjectURL(new Blob([Uint8Array.from(atob(model[f]), c => c.charCodeAt(0))]));
+  if (!window.FaceMesh) await new Promise((ok, no) => {
+    const s = document.createElement('script'); s.src = 'ar/face_mesh.js'; s.onload = ok; s.onerror = () => no(new Error('tracker')); document.head.append(s);
+  });
+  const t = new window.FaceMesh({ locateFile: f => urls[f] || 'ar/' + f });
+  t.setOptions({ maxNumFaces: 1, enableFaceGeometry: true, refineLandmarks: false, minDetectionConfidence: .5, minTrackingConfidence: .5 });
+  t.onResults(result); await t.initialize(); tracker = t;
+}
+
+export async function camera() {
+  const mine = ++session; stop(); photo = null;
+  if (!navigator.mediaDevices?.getUserMedia) return sheet(true, 'This browser has no camera access here. Use a photo instead.');
+  $('#arcam').disabled = true;
+  try {
+    const st = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } } });
+    if (mine !== session) return st.getTracks().forEach(t => t.stop());
+    stream = st;
+  } catch (e) {
+    return sheet(true, e.name === 'NotFoundError' ? 'No camera found. Use a photo instead.' : 'The camera is blocked here. Allow it in your browser, or use a photo instead.');
+  } finally { $('#arcam').disabled = false; }
+  video ||= Object.assign(document.createElement('video'), { playsInline: true, muted: true });
+  video.srcObject = stream; await video.play().catch(() => {});
+  ar.mirror = true; begin(); say('Getting the glasses ready…');
+  try { await load(); } catch { stop(); return sheet(true, 'The try-on could not load. Check your connection and try again.'); }
+  if (mine === session) say('Look at the camera');
+}
+async function still(file) {
+  const mine = ++session; stop(); ar.mirror = false;
+  let bmp; try { bmp = await createImageBitmap(file); } catch { return sheet(true, 'That photo could not be opened. Try a JPG or PNG.'); }
+  const k = Math.min(1, 1280 / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas');
+  c.width = bmp.width * k; c.height = bmp.height * k; c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  photo = c; begin(); paint(c); say('Finding your face…');
+  try { await load(); tracker.reset(); for (let i = 0; i < 4 && mine === session; i++) await tracker.send({ image: c }); }
+  catch { return sheet(true, 'The try-on could not load. Check your connection and try again.'); }
+  if (mine === session && !ar.face) sheet(true, 'No face found in that photo. Try one looking straight at the camera.');
+}
+function begin() { ar.face = false; head.visible = false; seen = 0; sheet(false); $('#gl').style.transform = $('#arcv').style.transform = ar.mirror ? 'scaleX(-1)' : ''; }
+
+const grab = document.createElement('canvas'), tiny = Object.assign(document.createElement('canvas'), { width: 8, height: 8 });
+function paint(src) {
+  const c = $('#arcv'); if (c.width !== src.width || c.height !== src.height) { c.width = src.width; c.height = src.height; }
+  c.getContext('2d').drawImage(src, 0, 0);
+  const x = tiny.getContext('2d', { willReadFrequently: true }); x.drawImage(src, 0, 0, 8, 8);
+  const d = x.getImageData(0, 0, 8, 8).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i] + d[i + 1] + d[i + 2];
+  lit += (THREE.MathUtils.clamp(s / 192 / 118, .4, 1.25) - lit) * .15; // the glasses follow the light in the room
+}
+
+// Called every animation frame. The picture shown is always the one the pose was measured on, so the glasses never lag behind.
+export function tick() {
+  if (stream && !busy && video.readyState >= 2 && video.videoWidth) {
+    const k = Math.min(1, 960 / Math.max(video.videoWidth, video.videoHeight));
+    grab.width = Math.round(video.videoWidth * k); grab.height = Math.round(video.videoHeight * k);
+    grab.getContext('2d').drawImage(video, 0, 0, grab.width, grab.height);
+    if (tracker) { busy = true; const mine = session; tracker.send({ image: grab }).catch(() => {}).finally(() => { if (mine === session) busy = false; }); }
+    else paint(grab);
+  }
+  const src = photo || grab, W = api.W(), H = api.H(), k = (photo ? Math.min : Math.max)(W / src.width, H / src.height) || 1, w = src.width * k, h = src.height * k;
+  cam.aspect = w / h; cam.setViewOffset(w, h, (w - W) / 2, (h - H) / 2, W, H);
+  $('#arcv').style.objectFit = photo ? 'contain' : 'cover';
+  api.scene.environmentIntensity = lit; api.render(cam); api.scene.environmentIntensity = 1;
+}
+
+const V = (a, i, n) => a[i * 5 + n]; // metric face mesh: x y z u v, in centimetres
+function result(r) {
+  if (!ar.on) return;
+  if (!photo) paint(grab);
+  const g = r.multiFaceGeometry?.[0];
+  if (!g) { if (ar.face && ++seen > 8) { ar.face = head.visible = false; if (!photo) say('Look at the camera'); } return; }
+  const a = g.getMesh().getVertexBufferList(), n = a.length / 5, geo = mesh.geometry;
+  if (!geo.index) { geo.setIndex([...g.getMesh().getIndexBufferList()]); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3)); }
+  const p = geo.attributes.position;
+  for (let i = 0; i < n; i++) p.setXYZ(i, V(a, i, 0), V(a, i, 1), V(a, i, 2) - .25);
+  p.needsUpdate = true;
+
+  // seat them: lenses level with the eyes, bridge on the nose, as wide as this face
+  const eye = (V(a, 33, 1) + V(a, 133, 1) + V(a, 263, 1) + V(a, 362, 1)) / 4, wide = V(a, 356, 0) - V(a, 127, 0);
+  const size = THREE.MathUtils.clamp(wide / 14.6, .85, 1.12);
+  M.fromArray(g.getPoseTransformMatrix().getPackedDataList()).decompose(P, Q, S);
+  const near = ar.face && !photo, jump = near ? P.distanceTo(head.position) : 0;
+  const t = near ? THREE.MathUtils.clamp(.45 + jump * .5, 0, 1) : 1; // steady when still, instant when moving
+  head.position.lerp(P, t); head.quaternion.slerp(Q, near ? THREE.MathUtils.clamp(.45 + head.quaternion.angleTo(Q) * 6, 0, 1) : 1); head.scale.copy(S.lengthSq() ? S : one);
+  const f = near ? .2 : 1;
+  wear.position.lerp(P.set(0, eye - .2, V(a, 6, 2) + .55), f); wear.scale.lerp(S.setScalar(size), f); wear.rotation.x = -.045;
+  seen = 0; if (!ar.face) say(''); ar.face = head.visible = true;
+}
+
+let shot;
+function snap() {
+  const a = $('#arcv'), k = Math.min(2, devicePixelRatio || 1), W = api.W(), H = api.H(), c = document.createElement('canvas');
+  c.width = W * k; c.height = H * k; const x = c.getContext('2d'); x.fillStyle = '#050506'; x.fillRect(0, 0, c.width, c.height);
+  if (ar.mirror) { x.translate(c.width, 0); x.scale(-1, 1); }
+  const s = (photo ? Math.min : Math.max)(c.width / a.width, c.height / a.height), w = a.width * s, h = a.height * s;
+  x.drawImage(a, (c.width - w) / 2, (c.height - h) / 2, w, h);
+  tick(); x.drawImage($('#gl'), 0, 0, c.width, c.height);
+  c.toBlob(b => { shot = b; const i = $('#arimg'); URL.revokeObjectURL(i.src); i.src = URL.createObjectURL(b); $('#arshot').hidden = false; $('#arsave').focus(); }, 'image/jpeg', .92);
+}
+async function save() {
+  const name = 'mafy-try-on.jpg', b = $('#arsave');
+  try {
+    const d = window.claude ? await window.claude.use('downloads') : null, f = new File([shot], name, { type: 'image/jpeg' });
+    if (d) await d.save({ filename: name, data: shot });
+    else if (matchMedia('(pointer:coarse)').matches && navigator.canShare?.({ files: [f] })) await navigator.share({ files: [f] });
+    else Object.assign(document.createElement('a'), { href: $('#arimg').src, download: name }).click();
+  } catch (e) { if (e.name !== 'AbortError') { b.textContent = 'Hold the photo to save it'; setTimeout(() => b.textContent = 'Save photo', 4000); } }
+}

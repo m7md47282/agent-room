@@ -154,18 +154,21 @@ export function outline() {
   return [out, EYE.map(([x, y]) => [x, y, bend(x) + .2])];
 }
 
+// While `on` is 1 the colour change follows a vertical edge crossing the screen (in pixels) instead.
+export const sweep = { on: { value: 0 }, x: { value: 0 } };
+
 // Acetate / lens material whose colour floods outward from the bridge.
 function dyed(opts, lens) {
   const u = { a: { value: new THREE.Color() }, b: { value: new THREE.Color() }, a2: { value: new THREE.Color() }, b2: { value: new THREE.Color() },
     oa: { value: 1 }, ob: { value: 1 }, p: { value: 1 } };
   const m = new THREE.MeshPhysicalMaterial({ transparent: true, side: THREE.DoubleSide, ...opts });
   m.onBeforeCompile = s => {
-    for (const k in u) s.uniforms['u_' + k] = u[k];
+    for (const k in u) s.uniforms['u_' + k] = u[k]; s.uniforms.u_on = sweep.on; s.uniforms.u_x = sweep.x;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aD; varying float vD; varying vec3 vO;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvD=aD; vO=position;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
       varying float vD; varying vec3 vO;
-      uniform vec3 u_a,u_b,u_a2,u_b2; uniform float u_oa,u_ob,u_p;
+      uniform vec3 u_a,u_b,u_a2,u_b2; uniform float u_oa,u_ob,u_p,u_on,u_x;
       float h3(vec3 p){p=fract(p*.3183+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
       float n3(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
         return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),
@@ -173,6 +176,7 @@ function dyed(opts, lens) {
       .replace('#include <color_fragment>', `
         float nn=n3(vO*1.5+3.)*.7+n3(vO*3.3)*.3;
         float e=smoothstep(0.,1.1,u_p*24.-vD-nn*1.4);
+        if(u_on>.5) e=smoothstep(u_x-1.,u_x+1.,gl_FragCoord.x);
         float sp=smoothstep(.44,.6,nn);
         diffuseColor.rgb=mix(mix(u_a,u_a2,sp),mix(u_b,u_b2,sp),e);
         diffuseColor.a=mix(u_oa,u_ob,e);
@@ -229,6 +233,7 @@ export class Glasses extends THREE.Group {
       u.b.value.set(col); u.b2.value.set(spot); if (m === this.lens) for (const q of [u.b, u.b2]) q.value.lerp(new THREE.Color(c.frame), .4); u.ob.value = op; u.p.value = instant ? 1 : 0;
     }
   }
+  set() { for (const m of [this.frame, this.lens]) m.u.p.value = 1; }
   tick(dt) { for (const m of [this.frame, this.lens]) m.u.p.value = Math.min(1, m.u.p.value + dt / 1.15); }
 }
 

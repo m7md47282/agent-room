@@ -25,7 +25,7 @@ nav a{line-height:44px;opacity:.72}nav a[aria-current]{opacity:1;font-weight:700
 @keyframes show{from{opacity:0}}@keyframes rise{from{opacity:0;translate:0 40px}}@keyframes pop{from{transform:scale(0)}}
 .shopping #gl{touch-action:none}
 #behind{overflow:hidden}
-#splash i{position:fixed;inset:0;height:100lvh}
+#splash{position:fixed;inset:0;height:100lvh;overflow:hidden}#slide{position:absolute;inset:0;transform:translateX(100%)}
 #behind b{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-weight:800;line-height:.78;letter-spacing:-.055em;text-align:center;white-space:nowrap;font-variation-settings:"wdth" 125}
 #through{font-size:min(18vw,34vh);visibility:hidden}
 #behind #bigname{opacity:0;left:33%;top:27%;font-size:min(calc(92vw/var(--n)),40vh);color:color-mix(in srgb,var(--ink) 16%,var(--bg))}
@@ -66,21 +66,42 @@ nav a{line-height:44px;opacity:.72}nav a[aria-current]{opacity:1;font-weight:700
 .views{display:flex;flex-wrap:wrap;gap:4px 20px;margin:20px 0 18px}
 .views button{min-height:44px;opacity:.7;border-bottom:2px solid transparent}
 .views [aria-pressed=true]{opacity:1;font-weight:700;border-color:currentColor}
-.buy{display:flex;gap:12px}.buy .go{flex:1;padding:0 14px;white-space:nowrap}
+.buy{display:flex;flex-wrap:wrap;gap:12px}.buy .go{flex:1 0 max-content;padding:0 14px;white-space:nowrap}
 .qty{display:flex;align-items:center;border-radius:26px;box-shadow:inset 0 0 0 2px var(--ink);font-weight:700}
 .qty button{width:44px;height:52px;font-size:20px}.qty button:disabled{opacity:.35;cursor:default}
 .qty output{width:20px;text-align:center}
+#try,.alt{display:flex;align-items:center;justify-content:center;width:100%;min-height:52px;margin-top:12px;border-radius:26px;box-shadow:inset 0 0 0 2px var(--ink);font-weight:700;transition:transform .2s;cursor:pointer}
+#try:hover{transform:scale(1.02)}#try:active{transform:scale(.98)}
 #note{margin-top:14px;font-size:15px}
 .shopping #track{display:none}.shopping{overflow:hidden}
 
-@media (max-width:480px){#dock .picker i{width:22px;height:22px}}
+/* try-on */
+[hidden]{display:none!important}
+#arcv{position:fixed;inset:0;width:100%;height:100%;height:100lvh;visibility:hidden}
+.trying #arcv{visibility:visible;background:#050506}
+.trying header,.trying #behind,.trying #dock,.trying #panel,.trying .label,.trying .chapter{visibility:hidden!important}
+#ar{position:fixed;inset:0;z-index:6;color:#fff;--ink:#fff;--bg:#050506;pointer-events:none}
+#ar button,#ar label,#ar img{pointer-events:auto}
+#arclose{position:absolute;top:max(14px,env(safe-area-inset-top));right:16px;width:48px;height:48px;border-radius:50%;background:#050506a6;font-size:18px}
+#arsay{position:absolute;top:24px;left:80px;right:80px;text-align:center;font-weight:700;text-shadow:0 1px 10px #000}
+#arsheet{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:24px;text-align:center;background:#050506}
+#arsheet h2{font-size:44px;font-weight:750;letter-spacing:-.035em;line-height:1}
+#arsheet p{max-width:34ch;text-wrap:balance}#arsheet .go,#arsheet .alt{width:min(300px,100%)}#arsheet .go{margin-top:16px}#arsheet .small{margin-top:10px;font-size:15px;opacity:.8}
+#arfile{position:absolute;width:1px;height:1px;opacity:0}.alt:focus-within{outline:3px solid #fff;outline-offset:3px}
+#arbar{position:absolute;left:0;right:0;bottom:0;padding:60px 12px max(22px,env(safe-area-inset-bottom));background:linear-gradient(#0000,#000000a6);display:none;flex-direction:column;align-items:center;gap:14px}
+#ar.live #arbar{display:flex}
+#arbar .picker{display:flex;width:min(540px,100%)}#arbar .picker button{flex:1}
+#arsnap{width:70px;height:70px;border-radius:50%;background:#fff;box-shadow:0 0 0 4px #050506,0 0 0 7px #fff;margin-bottom:8px}#arsnap:active{transform:scale(.93)}
+#arshot{position:absolute;inset:0;background:#050506;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:20px}
+#arshot img{max-width:100%;max-height:calc(100% - 90px);border-radius:20px}#arshot div{display:flex;gap:12px;width:min(420px,100%)}#arshot div>*{flex:1;margin:0;padding:0 12px}
+@media (max-width:480px){#dock .picker i,#arbar .picker i{width:22px;height:22px}}
 @media (max-aspect-ratio:1/1){
   .chapter:not(.hero,.mid){bottom:96px}
   #behind #bigname{left:50%;top:26%;font-size:min(calc(140vw/var(--n)),30vh)}
   #panel{top:auto;bottom:max(12px,env(safe-area-inset-bottom));left:16px;right:16px;width:auto;margin:0;transform:translateY(calc((1 - var(--k))*60px));max-height:62dvh}
   .head{display:flex;justify-content:space-between;align-items:baseline;gap:16px}
   .head h2{font-size:28px}#price{margin:0;font-size:16px;white-space:nowrap}
-  .row{margin:12px 0 0}#panel .picker{gap:0}#panel .picker button{height:46px}#panel .picker i{width:32px;height:32px}
+  .row{margin:12px 0 0}#panel .picker{gap:0}#panel .picker button{height:44px}#try{min-height:48px;margin-top:10px}#panel .picker i{width:32px;height:32px}
   .views{margin:6px 0 10px;gap:0 18px}#note{margin-top:8px}
 }
 @media (max-height:620px) and (min-aspect-ratio:1/1){.chapter:not(.hero,.mid){bottom:84px}.row{margin-top:10px}.views{margin:4px 0}#panel .picker button{height:44px}#panel .picker i{width:28px;height:28px}}

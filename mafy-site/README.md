@@ -1,9 +1,11 @@
 # mafy site
 
-A 3D showcase and a one-product shop for mafy glasses. Open `dist/index.html` in a browser, or upload that one file to any host.
+A 3D showcase and a one-product shop for mafy glasses. Upload everything in `dist/` to any https host. Opening `dist/index.html` from disk works too, except the try-on, which needs a real address.
 
 - Showcase (`#showcase`): scrolling moves the camera, not the page.
 - Shop (`#shop`): one frame, pick a colour, turn it, order through Instagram.
+- Try-on (`#tryon`): the glasses on the visitor's face, live or on a photo. Runs on their device; no picture is uploaded.
+  Tracking is Google's MediaPipe Face Mesh (`vendor/face_mesh`, Apache 2.0). Code: `src/tryon.js`.
 
 ## Make it yours
 - `src/config.js`: product name, price, Instagram link and all colours. **These are placeholders.**

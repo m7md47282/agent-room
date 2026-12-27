@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>mafy glasses</title>
-<meta name="claude:search" content="A 3D showcase and one-product shop for mafy glasses. Scrolling moves the camera around the frame through seven scenes, and picking one of twelve colours recolours the glasses and the whole page. The shop view lets you turn the pair, fold it and write an order message for Instagram. Similar to an Apple product page or a 3D product configurator.">
+<meta name="claude:search" content="A 3D showcase and one-product shop for mafy glasses. Scrolling moves the camera around the frame through seven scenes, and picking one of twelve colours recolours the glasses and the whole page. The shop view lets you turn the pair, fold it, try it on your face with the camera or a photo, and write an order message for Instagram. Similar to an Apple product page or a 3D product configurator.">
 <meta name="description" content="mafy glasses in twelve colours. Turn them, open them up, pick yours.">
 <style>/*CSS*/</style>
 </head>
@@ -13,7 +13,8 @@
   <nav><a href="#showcase">Showcase</a><a href="#shop">Shop</a></nav>
 </header>
 
-<div id="splash" aria-hidden="true"></div>
+<div id="splash" aria-hidden="true"><i id="slide"></i></div>
+<canvas id="arcv" aria-hidden="true"></canvas>
 <div id="behind" aria-hidden="true">
   <b id="through">look<br>through</b><b id="bigname"></b>
 </div>
@@ -45,8 +46,22 @@
     <div class="qty" role="group" aria-label="Quantity"><button type="button" id="less" aria-label="One fewer">−</button><output id="qty">1</output><button type="button" id="more" aria-label="One more">+</button></div>
     <a class="go" id="order" target="_blank" rel="noopener">Order on Instagram</a>
   </div>
+  <button type="button" id="try">Try it on your face</button>
   <p id="note" role="status">Drag or scroll to turn the glasses.</p>
 </aside>
+<section id="ar" aria-label="Try it on" hidden>
+  <button type="button" id="arclose" aria-label="Close">✕</button>
+  <p id="arsay" role="status"></p>
+  <div id="arsheet">
+    <h2>Try it on</h2>
+    <p id="arwhy">See the glasses on your face, live.</p>
+    <button type="button" class="go" id="arcam">Open camera</button>
+    <label class="alt">Use a photo<input type="file" id="arfile" accept="image/*"></label>
+    <p class="small">Your picture stays on this device. Nothing is uploaded.</p>
+  </div>
+  <div id="arbar"><div class="picker" role="group" aria-label="Colour"></div><button type="button" id="arsnap" aria-label="Take a photo"></button></div>
+  <div id="arshot" hidden><img id="arimg" alt="Your try-on photo"><div><button type="button" class="alt" id="arback">Back</button><button type="button" class="go" id="arsave">Save photo</button></div></div>
+</section>
 <div id="track"></div>
 <script type="module">/*JS*/</script>
 </body>

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { BRAND, COLORS } from './config.js';
-import { Glasses, geometries, outline, sunPatch } from './glasses.js';
+import * as tryon from './tryon.js';
+import { Glasses, geometries, outline, sunPatch, sweep } from './glasses.js';
 
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), mix = (a, b, t) => a + (b - a) * t;
@@ -32,7 +33,8 @@ const lerpShot = (a, b, t) => { const o = {}; for (const k in base) o[k] = mix(a
 
 /* ---------- state ---------- */
 let cur = Math.max(0, COLORS.findIndex(c => c.id === read('mafy-colour'))), qty = 1, view = 'front';
-let shop = location.hash === '#shop', shopT = shop ? 1 : 0, p = 0, keep = 0, yaw = 0, yawT = 0, pitch = 0, pitchT = 0;
+const inShop = () => ['#shop', '#tryon'].includes(location.hash);
+let shop = inShop(), shopT = shop ? 1 : 0, p = 0, keep = 0, yaw = 0, yawT = 0, pitch = 0, pitchT = 0;
 let shot = { ...VIEWS.front }, mx = 0, my = 0, sx = 0, sy = 0;
 function read(k) { try { return localStorage.getItem(k); } catch { return null; } }
 
@@ -111,12 +113,14 @@ function draw(now) {
   paths.forEach((el, n) => { const q = smooth(clamp(n % 2 ? drawn * 1.6 - .6 : drawn * 1.25)); el.style.strokeDasharray = `${q} 2`; el.style.opacity = q > .001 ? 1 : 0; });
   if (drawn < 1) return requestAnimationFrame(draw);
   document.body.classList.add('ready');
-  if (plain) finish(); else light(false), intro = { t: 0, n: 0, kick: 0, pace: 1, show: [6, 2, 8, 4, 1, 7, 3, 5].filter(i => i !== cur).slice(0, HITS.length).map(i => COLORS[i]) };
+  if (plain) finish(); else light(false), intro = { t: 0, n: 0, kick: 0, show: [6, 2, 8, 4, 1, 7, 3, 5].filter(i => i !== cur).slice(0, HITS.length).map(i => COLORS[i]) };
   requestAnimationFrame(frame);
 }
 function finish() {
+  if (panel) landed();
   scene.environmentRotation.y = 0; light(true); look = cur;
   intro = null; document.body.classList.remove('intro'); document.body.classList.add('live');
+  if (location.hash === '#tryon') wearIt();
 }
 for (const n of ['pointerdown', 'wheel', 'keydown']) addEventListener(n, () => { if (intro) rush = 3; }, { passive: true }); // impatient? play it faster
 const over = (t, a, b) => clamp((t - a) / (b - a));
@@ -136,17 +140,29 @@ const HITS = [ // [time, camera]. Hits stay over a third of a second apart: fast
 ].map(([t, c]) => [t, { ...base, ...c }]);
 const BLACKOUT = 5.55, BLAST = 6.3, END = 7.8, AFAR = { ...base, az: 38, el: -22, w: 50, tw: 36, z: -2, roll: 10 };
 function light(on) { scene.environment = (on ? room : night).texture; key.intensity = on ? 1.6 : 0; }
-function splash(bg, ms, close) { // the page colour bursts out from behind the glasses, or is swallowed by the dark
-  const d = document.createElement('i'), a = ['circle(0% at 50% 50%)', 'circle(75% at 50% 50%)']; $('#splash').append(d);
-  d.style.background = close ? rgb.bg.getStyle() : bg; if (close) { rgb.bg.set(bg); a.reverse(); }
-  d.animate(a.map(clipPath => ({ clipPath })), { duration: ms / rush, easing: 'cubic-bezier(.2,.5,.2,1)', fill: 'forwards' })
-    .onfinish = () => { if (!close) rgb.bg.set(bg); requestAnimationFrame(() => requestAnimationFrame(() => d.remove())); };
+// A full-height panel of colour slides in from the right; the glasses change exactly where its edge crosses them.
+let panel = null;
+function slideIn(c, sec, after) {
+  if (panel) landed();
+  hero.dye(c); sweep.on.value = 1; panel = { t: 0, sec, bg: c.bg, after };
+  $('#slide').style.background = c.bg; slide(0);
+}
+function slide(dt) {
+  if (!panel) return;
+  const k = clamp((panel.t += dt) / panel.sec), x = (1 - k) ** 2.4;
+  sweep.x.value = x * W * dpr; $('#slide').style.transform = `translateX(${x * 100}%)`;
+  if (k === 1) landed();
+}
+function landed() {
+  rgb.bg.set(panel.bg); hero.set(); sweep.on.value = 0; const f = panel.after; panel = null; f?.();
+  document.documentElement.style.setProperty('--bg', rgb.bg.getStyle()); $('#slide').style.transform = 'translateX(100%)';
 }
 function play(dt) {
-  const o = intro, t = o.t += dt * rush, hit = (c, ms) => { look = COLORS.indexOf(c); hero.dye(c); splash(c.bg, ms); light(true); o.kick = 1; };
-  while (o.n < HITS.length && t >= HITS[o.n][0]) { hit(o.show[o.n], o.n ? 340 : 480); o.pace = o.n ? 5 : 3; o.n++; }
-  if (!o.dark && t >= BLACKOUT) { o.dark = 1; o.pace = 6; hero.dye(NIGHT); splash(NIGHT.bg, 260, true); light(false); }
-  if (!o.blast && t >= BLAST) { o.blast = 1; o.pace = 2; hit(COLORS[cur], 620); }
+  const o = intro, t = o.t += dt * rush, hit = (c, sec) => { slideIn(c, sec); look = COLORS.indexOf(c); light(true); o.kick = 1; };
+  while (o.n < HITS.length && t >= HITS[o.n][0]) { hit(o.show[o.n], o.n ? .36 : .55); o.n++; }
+  if (!o.dark && t >= BLACKOUT) { o.dark = 1; slideIn(NIGHT, .34, () => light(false)); }
+  if (!o.blast && t >= BLAST) { o.blast = 1; hit(COLORS[cur], .6); }
+  slide(dt * rush);
   o.kick *= Math.exp(-dt * rush * 6);
 
   let from = FRONT, to = DIVE, e = glide(over(t, .35, 2.1)) * .94 + .06 * over(t, 0, 2.3); // creep in
@@ -174,6 +190,7 @@ async function start() {
     const hit = new THREE.Mesh(new THREE.BoxGeometry(15, 7, 3), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, transparent: true, opacity: 0 }));
     hit.userData.i = i; g.add(hit); g.hit = hit; scene.add(g); return g;
   });
+  tryon.setup({ scene, rig, home: () => scene.add(rig), W: () => W, H: () => H, render: c => renderer.render(scene, c) });
   layout(); load = .9;
   await renderer.compileAsync(scene, cam).catch(() => {});
   renderer.render(scene, cam); load = 1;
@@ -208,6 +225,7 @@ function frame(now) {
   const ease = r => calm.matches ? 1 : 1 - Math.exp(-dt * r);
 
   // Scroll is only a playhead: it moves the film, never the page.
+  if (tryon.ar.on) { hero.tick(dt); return tryon.tick(); }
   const max = document.documentElement.scrollHeight - H;
   if (!shop) p += ((max > 0 ? clamp(scrollY / max) : 0) * (N - 1) - p) * ease(5.5);
   shopT += ((shop ? 1 : 0) - shopT) * ease(4.2); if (Math.abs(shopT - +shop) < .0005) shopT = +shop;
@@ -233,7 +251,7 @@ function frame(now) {
     g.position.set(x - cx, y - cy, (1 - k) * -40); g.scale.setScalar(.4 + .6 * k); g.rotation.y = wave(x, y) + (1 - k) * 2.4;
   });
 
-  hero.tick(intro ? dt * intro.pace * rush : dt); hero.pose(s.fold, s.ex);
+  hero.tick(dt); hero.pose(s.fold, s.ex);
   settle = intro ? 0 : settle + (1 - settle) * ease(1.5);
   rig.rotation.set(pitch * smooth(shopT), wave(cx, cy) + yaw * smooth(shopT), 0);
   hero.position.y = Math.sin(t * 1.1) * .12 * idle * (1 - a) * settle;
@@ -312,14 +330,20 @@ $('#order').onclick = async () => {
 };
 
 function route() {
-  const was = shop; shop = location.hash === '#shop';
+  const was = shop, trying = location.hash === '#tryon'; shop = inShop();
   if (shop && !was) { keep = scrollY; view = 'front'; $('[data-view=front]').click(); yaw = yawT = 0; }
-  document.body.classList.toggle('shopping', shop); $('#panel').inert = !shop;
+  document.body.classList.toggle('shopping', shop); $('#panel').inert = !shop || trying; $('header').inert = trying; if (!trying) document.body.classList.remove('trying');
   $$('nav a').forEach(a => a.toggleAttribute('aria-current', (a.hash === '#shop') === shop));
+  if (hero && trying !== tryon.ar.on) trying ? wearIt() : tryon.close();
   if (!shop && was) scrollTo(0, keep);
   document.title = shop ? 'mafy shop' : 'mafy glasses';
 }
 addEventListener('hashchange', route);
+function wearIt() {
+  hero.pose(0, 0); hero.position.y = 0; rig.rotation.set(0, 0, 0); sun.visible = false; chorus.forEach(g => g.visible = false);
+  tryon.open(); document.body.classList.add('trying');
+}
+$('#try').onclick = () => { if (!hero) return; location.hash = '#tryon'; wearIt(); tryon.camera(); };
 history.scrollRestoration = 'manual';
 
 setQty(1); paint(); route();
