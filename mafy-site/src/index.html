@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>mafy glasses</title>
+<meta name="description" content="mafy glasses in twelve colours. Turn them, open them up, pick yours.">
+<style>/*CSS*/</style>
+</head>
+<body>
+<header>
+  <a id="home" href="#showcase">mafy</a>
+  <nav><a href="#showcase">Showcase</a><a href="#shop">Shop</a></nav>
+</header>
+
+<div id="behind" aria-hidden="true">
+  <b id="wordmark">mafy</b><b id="through">look<br>through</b><b id="bigname"></b>
+</div>
+<canvas id="gl"></canvas>
+<p id="nogl">This page needs WebGL to show the glasses in 3D. Try another browser.</p>
+
+<main id="film">
+  <section class="chapter hero"><h1>One frame, twelve colours</h1><p>Scroll to move around it. Tap a colour to change it.</p></section>
+  <section class="chapter"><h2>Round everywhere light can land</h2><p>The rim is thick and fully polished, with no hard edge from the bridge to the hinge.</p></section>
+  <section class="chapter"><h2>Signed on both sides</h2><p>The name sits in metal on each temple, just behind the hinge.</p></section>
+  <section class="chapter"><h2>Seven pieces, one colour</h2><p>Front, temples and lenses are all matched, so the whole pair reads as a single shade.</p></section>
+  <section class="chapter mid"><h2 class="sr">Look through</h2><p>The lens carries the colour too, deeper at the top and lighter at the bottom.</p></section>
+  <section class="chapter mid"><h2>All twelve</h2><p>Tap a pair to pick it.</p></section>
+  <section class="chapter"><h2>Best in full sun</h2><p>Yours is <span class="cname"></span>.</p><a class="go" href="#shop">Shop this colour</a></section>
+</main>
+<span class="label">Lenses</span><span class="label">Front</span><span class="label">Hinges</span><span class="label">Temples</span>
+
+<div id="dock"><div class="picker" role="group" aria-label="Colour"></div></div>
+
+<aside id="panel" aria-label="Shop">
+  <div class="head"><h2 id="product"></h2><p id="price"></p></div>
+  <p class="row">Colour <strong class="cname" aria-live="polite"></strong></p>
+  <div class="picker" role="group" aria-label="Colour"></div>
+  <div class="views" role="group" aria-label="View">
+    <button type="button" data-view="front" aria-pressed="true">Front</button><button type="button" data-view="side">Side</button><button type="button" data-view="folded">Folded</button><button type="button" data-view="sun">In the sun</button>
+  </div>
+  <div class="buy">
+    <div class="qty" role="group" aria-label="Quantity"><button type="button" id="less" aria-label="One fewer">−</button><output id="qty">1</output><button type="button" id="more" aria-label="One more">+</button></div>
+    <a class="go" id="order" target="_blank" rel="noopener">Order on Instagram</a>
+  </div>
+  <p id="note" role="status">Drag or scroll to turn the glasses.</p>
+</aside>
+<div id="track"></div>
+<script type="module">/*JS*/</script>
+</body>
+</html>
