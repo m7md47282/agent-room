@@ -47,11 +47,11 @@ function nets(h) {
     if (s !== F[id(i, j, k + 1)] < 0) quad(V(1,1,0), V(0,1,0), V(0,0,0), V(1,0,0), s);
   }
   // pull every vertex onto the exact surface and take the exact normal, then bend both
-  const N = [], e = .012, grad = (x, y, z) => [solid(x + e, y, z) - solid(x - e, y, z), solid(x, y + e, z) - solid(x, y - e, z), solid(x, y, z + e) - solid(x, y, z - e)].map(v => v / (2 * e));
+  const N = [], grad = (x, y, z, e = .012) => [solid(x + e, y, z) - solid(x - e, y, z), solid(x, y + e, z) - solid(x, y - e, z), solid(x, y, z + e) - solid(x, y, z - e)].map(v => v / (2 * e));
   for (let a = 0; a < P.length; a += 3) {
     let p = [P[a], P[a + 1], P[a + 2]], g;
     for (let q = 0; q < 4; q++) { g = grad(...p); const d = solid(...p), l = g[0] ** 2 + g[1] ** 2 + g[2] ** 2 || 1; p = p.map((v, m) => v - .9 * d * g[m] / l); }
-    g = grad(...p); const sl = 2 * p[0] / 45, n = [g[0] + g[2] * sl, g[1], g[2]], l = Math.hypot(...n) || 1; // normal of z' = z - x²/45
+    g = grad(...p, .04); const sl = 2 * p[0] / 45, n = [g[0] + g[2] * sl, g[1], g[2]], l = Math.hypot(...n) || 1; // normal of z' = z - x²/45
     P[a] = p[0]; P[a + 1] = p[1]; P[a + 2] = p[2] + bend(p[0]); N.push(n[0] / l, n[1] / l, n[2] / l);
   }
   return { P: new Float32Array(P), N: new Float32Array(N), I: new Uint32Array(I) };
@@ -78,14 +78,14 @@ function arm(rows, corner) { // right arm, a polished bar with small radius edge
   return { P: new Float32Array(P), N: new Float32Array(N), I: new Uint32Array(I) };
 }
 function simplify(m, target, err) {
-  const [I, e] = Simp.simplifyWithAttributes(m.I, m.P, 3, m.N, 3, [.6, .6, .6], null, Math.min(target * 3, m.I.length), err);
+  const [I, e] = Simp.simplifyWithAttributes(m.I, m.P, 3, m.N, 3, [1.6, 1.6, 1.6], null, Math.min(target * 3, m.I.length), err);
   const map = new Map(), P = [], N = [], J = I.map(i => { let k = map.get(i); if (k === undefined) { map.set(i, k = map.size); P.push(...m.P.subarray(i * 3, i * 3 + 3)); N.push(...m.N.subarray(i * 3, i * 3 + 3)); } return k; });
   console.log(`  ${m.I.length / 3} -> ${I.length / 3} triangles, ${map.size} points, error ${e.toFixed(5)}`);
   return { P: new Float32Array(P), N: new Float32Array(N), I: new Uint32Array(J) };
 }
 console.time('sculpt');
 const front = nets(.027), right = arm(220, 7);
-const parts = { front: simplify(front, 32000, .0008), arm: simplify(right, 7000, .0006), frontLow: simplify(front, 5200, .01), armLow: simplify(right, 900, .01) };
+const parts = { front: simplify(front, 72000, .0004), arm: simplify(right, 7000, .0006), frontLow: simplify(front, 5200, .01), armLow: simplify(right, 900, .01) };
 console.timeEnd('sculpt');
 
 // bake: how much sky each point sees (AO), and how thick the acetate is under it

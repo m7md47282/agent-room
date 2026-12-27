@@ -35,7 +35,7 @@ function lensGeometry(side) { // a slice of a sphere, like a real base-4 lens
   const R = 28, n = EYE.length, P = [], B = [], I = [], D = [];
   for (let r = 0; r <= R; r++) for (let i = 0; i < n; i++) {
     const k = (r / R) ** .7 * 1.03, x = CX + (EYE[i][0] - CX) * k, y = EYE[i][1] * k;
-    P.push(side * x, y, bend(x) + .1 - y * y / 34); D.push(x); B.push(THREE.MathUtils.smoothstep(1.02 - k, 0, .055), 0);
+    P.push(side * x, y, bend(x) + .1 - y * y / 34); D.push(x); B.push(THREE.MathUtils.smoothstep(1.02 - k, 0, .055), Math.min(1, k));
   }
   for (let r = 0; r < R; r++) for (let i = 0; i < n; i++) {
     const a = r * n + i, b = r * n + (i + 1) % n, c = a + n, d = b + n;
@@ -53,6 +53,8 @@ function coreGeometry(side) { // the steel wire inside each arm, seen through cl
 // While `on` is 1 the colour change follows a vertical edge crossing the screen (in pixels) instead.
 export const sweep = { on: { value: 0 }, x: { value: 0 } };
 export const cast = { value: new THREE.Color(1, 1, 1) }; // colour of the light in the room, used by the try-on
+import { glass, GLASS_HEAD, GLASS_LAST } from './glass.js';
+export const fade = { value: 0 }; // 1 in the try-on: the arms melt into the hair behind the ears
 export const windowLight = { value: 1 }; // a tall studio window, reflected by lenses and polish as you move round
 
 // Acetate / lens material whose colour floods outward from the bridge.
@@ -60,12 +62,12 @@ function dyed(opts, lens) {
   const col = () => ({ value: new THREE.Color() }), u = { a: col(), b: col(), a2: col(), b2: col(), oa: { value: 1 }, ob: { value: 1 }, p: { value: 1 } };
   const m = new THREE.MeshPhysicalMaterial({ transparent: true, side: lens ? THREE.DoubleSide : THREE.FrontSide, ...opts });
   m.onBeforeCompile = s => {
-    for (const k in u) s.uniforms['u_' + k] = u[k]; s.uniforms.u_on = sweep.on; s.uniforms.u_x = sweep.x; s.uniforms.u_win = windowLight; s.uniforms.u_cast = cast;
+    for (const k in u) s.uniforms['u_' + k] = u[k]; s.uniforms.u_on = sweep.on; s.uniforms.u_x = sweep.x; s.uniforms.u_win = windowLight; s.uniforms.u_cast = cast; s.uniforms.u_fade = fade;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aD; attribute vec2 aB; varying float vD; varying vec2 vB; varying vec3 vO;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvD=aD; vB=aB; vO=position;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
       varying float vD; varying vec2 vB; varying vec3 vO;
-      uniform vec3 u_a,u_b,u_a2,u_b2; uniform vec3 u_cast; uniform float u_win,u_oa,u_ob,u_p,u_on,u_x;
+      uniform vec3 u_a,u_b,u_a2,u_b2; uniform vec3 u_cast; uniform float u_fade; uniform float u_win,u_oa,u_ob,u_p,u_on,u_x;
       float h3(vec3 p){p=fract(p*.3183+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
       float n3(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
         return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),
@@ -105,15 +107,19 @@ function dyed(opts, lens) {
         { vec3 sp=totalSpecular*vec3(.8,1.,.9); float L=max(max(sp.r,sp.g),max(sp.b,1e-4)), veil=min(.85,pow(L,.62)*.8), a=1.-(1.-diffuseColor.a)*(1.-veil);
           outgoingLight=mix(totalDiffuse,sp/L*min(1.,.55+L),veil/max(a,1e-3))*u_cast; diffuseColor.a=a; }
         #include <opaque_fragment>` : `diffuseColor.a=clamp(diffuseColor.a+dot(clearcoatSpecularDirect+clearcoatSpecularIndirect,vec3(.33))*.9,0.,1.);
-        outgoingLight*=u_cast;
+        outgoingLight*=u_cast; diffuseColor.a*=1.-u_fade*smoothstep(-6.5,-9.5,vO.z);
         #include <opaque_fragment>`);
   };
   if (!lens) { const base = m.onBeforeCompile; m.onBeforeCompile = s => { base(s);
     // hand polish: the shine is never perfectly flat, and never evenly clean
     s.fragmentShader = s.fragmentShader.replace('#include <clearcoat_normal_fragment_begin>', `#include <clearcoat_normal_fragment_begin>
-      { vec3 q=vO*1.7; float e0=n3(q); vec3 g=vec3(n3(q+vec3(.15,0,0)),n3(q+vec3(0,.15,0)),n3(q+vec3(0,0,.15)))-e0; clearcoatNormal=normalize(clearcoatNormal-normalMatrix*g*.085); }`)
+      { vec3 q=vO*1.7; float e0=n3(q); vec3 g=vec3(n3(q+vec3(.15,0,0)),n3(q+vec3(0,.15,0)),n3(q+vec3(0,0,.15)))-e0; clearcoatNormal=normalize(clearcoatNormal-normalMatrix*g*.035); }`)
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.clearcoatRoughness=clamp(material.clearcoatRoughness+.05*n3(vO*vec3(3.,5.,3.))-.02,.04,1.);')
       .replace('uniform float u_win', 'uniform mat3 normalMatrix; uniform float u_win'); }; }
+  if (lens) { const base = m.onBeforeCompile; m.onBeforeCompile = s => { base(s); Object.assign(s.uniforms, glass);
+    // where this point would be if the lens were twice as wide: the direction light is bent
+    s.vertexShader = s.vertexShader.replace('varying float vD;', 'varying float vD; varying vec4 vBent;').replace('#include <project_vertex>', `#include <project_vertex>\nvBent=projectionMatrix*modelViewMatrix*vec4(position+vec3(position.x-sign(position.x)*${CX.toFixed(2)},position.y,0.),1.);`);
+    s.fragmentShader = s.fragmentShader.replace('void main() {', GLASS_HEAD + '\nvoid main() {').replace('#include <dithering_fragment>', '#include <dithering_fragment>' + GLASS_LAST); }; }
   // Edge pixels are only partly covered. Read the surface where it really is, not past its edge, or the outline sparkles.
   { const base = m.onBeforeCompile; m.onBeforeCompile = s => { base(s);
     s.vertexShader = '#undef varying\n#define varying centroid out\n' + s.vertexShader; s.fragmentShader = '#undef varying\n#define varying centroid in\n' + s.fragmentShader; }; }

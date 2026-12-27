@@ -30,7 +30,7 @@ nav a{line-height:44px;opacity:.72}nav a[aria-current]{opacity:1;font-weight:700
 #splash{position:fixed;inset:0;height:100lvh;overflow:hidden}#slide{position:absolute;inset:0;transform:translateX(100%)}
 #behind b{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-weight:800;line-height:.78;letter-spacing:-.055em;text-align:center;white-space:nowrap;font-variation-settings:"wdth" 125}
 #through{font-size:min(18vw,34vh);visibility:hidden}
-#behind #bigname{opacity:0;left:33%;top:27%;font-size:min(calc(92vw/var(--n)),40vh);color:color-mix(in srgb,var(--ink) 16%,var(--bg))}
+#behind #bigname{opacity:0;--s:0;left:calc(50% - 17%*var(--s));top:calc(17% + 10%*var(--s));font-size:min(calc(92vw/var(--n)),40vh);color:color-mix(in srgb,var(--ink) 16%,var(--bg))}
 #nogl{display:none;position:fixed;inset:45% 16px auto;text-align:center}.flat #nogl{display:block}
 
 .chapter{position:fixed;left:clamp(20px,6vw,96px);bottom:clamp(120px,20vh,190px);width:min(400px,calc(100vw - 40px));visibility:hidden;pointer-events:none;

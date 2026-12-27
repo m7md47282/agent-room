@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { BRAND, COLORS } from './config.js';
+import { glass, lift } from './glass.js';
 import * as tryon from './tryon.js';
 import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js';
 import studioFile from '../vendor/studio/studio.exr.js';
 import { eyeShape, CX } from './shape.js';
-import { Contact, Glasses, geometries, outline, sunPatch, sweep, windowLight, cast } from './glasses.js';
+import { Contact, Glasses, geometries, outline, sunPatch, sweep, windowLight, cast, fade } from './glasses.js';
 
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), mix = (a, b, t) => a + (b - a) * t;
@@ -106,9 +107,34 @@ const LIGHT = { level: .4, turn: 1.05 }; // turn: the photographed lamps stand l
 const PITCH = { x: 20, y: 9.6 };
 let cols = 4;
 const slot = i => { const r = Math.ceil(COLORS.length / cols); return [(i % cols - (cols - 1) / 2) * PITCH.x, ((r - 1) / 2 - Math.floor(i / cols)) * PITCH.y]; };
+// Draws the scene. When a word is showing, the floor behind the lenses is drawn first on its own, for the glass to bend.
+let words = true;
+const back = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }), near = new THREE.WebGLRenderTarget(4, 4, { samples: 4 }), flat = new THREE.MeshBasicMaterial(), size = new THREE.Vector2(), named = ['#through', '#bigname'].map(q => $(q));
+const vec = (v, c, a) => { c.getRGB(tmp3, THREE.SRGBColorSpace); return a === undefined ? v.set(tmp3.r, tmp3.g, tmp3.b) : v.set(tmp3.r, tmp3.g, tmp3.b, a); }, tmp3 = {};
+function present(bg, ink) {
+  const seen = named.map(e => +e.style.opacity || 0), on = !document.body.classList.contains('intro') && Math.max(...seen) > .01 && frame.s.all < .05;
+  glass.u_ref.value = on ? mix(.45, 1, seen[0]) : 0;
+  if (on) {
+    if (words) { words = false; named.forEach((e, i) => lift(e, i + 1)); }
+    renderer.getDrawingBufferSize(size); if (back.width !== size.x || back.height !== size.y) { back.setSize(size.x, size.y); near.setSize(size.x, size.y); }
+    glass.u_res.value.copy(size); glass.u_back.value = back.texture; glass.u_near.value = near.texture; vec(glass.u_bg.value, bg);
+    const box = renderer.domElement.getBoundingClientRect(), a = {}, b = {}; bg.getRGB(a, THREE.SRGBColorSpace); ink.getRGB(b, THREE.SRGBColorSpace);
+    named.forEach((e, i) => {
+      const n = i + 1, c = glass['u_c' + n].value; if (seen[i] < .01 || !e.lifted) return c.set(0, 0, 0, 0);
+      const q = e.getBoundingClientRect(), z = q.width / e.offsetWidth, m = i ? .16 : 1;
+      glass['u_r' + n].value.set((q.left + q.width / 2 - box.left) / box.width, 1 - (q.top + q.height / 2 - box.top) / box.height, e.lifted[0] * z / box.width, e.lifted[1] * z / box.height);
+      c.set(mix(a.r, b.r, m), mix(a.g, b.g, m), mix(a.b, b.b, m), seen[i]);
+    });
+    const show = v => { hero.visible = v; };
+    renderer.shadowMap.autoUpdate = false; show(false); renderer.setRenderTarget(back); renderer.clear(); renderer.render(scene, cam); show(true);
+    cam.layers.set(3); scene.overrideMaterial = flat; renderer.setRenderTarget(near); renderer.clear(); renderer.render(scene, cam); scene.overrideMaterial = null; cam.layers.set(0);
+    renderer.setRenderTarget(null); renderer.shadowMap.autoUpdate = true;
+  }
+  renderer.render(scene, cam);
+}
 function layout() {
   W = innerWidth; H = innerHeight; cam.aspect = W / H; cols = W / H > 1.15 ? 4 : W / H > .75 ? 3 : 2;
-  renderer.setPixelRatio(dpr); renderer.setSize(W, H, false);
+  renderer.setPixelRatio(dpr); renderer.setSize(W, H, false); words = true;
 }
 function aim(s, dAz, dEl) {
   const [cx, cy] = slot(cur), rows = Math.ceil(COLORS.length / cols), a = s.all, tall = W / H < 1, fit = Math.min(W / H, 1.65);
@@ -219,7 +245,7 @@ async function start() {
   studio(true); studio(); key.position.set(-6, 12, 9); scene.add(key, key.target);
   const [high, low] = await geometries(); load = .7;
   hero = new Glasses(high, true); rig.add(hero);
-  [tilt, floorY] = hero.stance(); ground = new Contact(floorY); rig.add(ground);
+  hero.traverse(o => { if (o.isMesh && !hero.lenses.includes(o)) o.layers.enable(3); }); [tilt, floorY] = hero.stance(); ground = new Contact(floorY); rig.add(ground);
   hero.dye(plain ? COLORS[cur] : NIGHT, true);
   sun = sunPatch(); rig.add(sun);
   chorus = COLORS.map((c, i) => {
@@ -227,8 +253,8 @@ async function start() {
     const hit = new THREE.Mesh(new THREE.BoxGeometry(15, 7, 3), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, transparent: true, opacity: 0 }));
     hit.userData.i = i; g.add(hit); g.hit = hit; scene.add(g); return g;
   });
-  tryon.setup({ scene, rig, key, cast, pose: f => hero.pose(f, 0), sharp: r => { if (Math.abs(renderer.getPixelRatio() - r) > .02) renderer.setPixelRatio(r); }, max: () => dpr,
-    home: () => { scene.add(rig); key.position.set(-6, 12, 9); key.target.position.set(0, 0, 0); key.intensity = .95; soften(2048); layout(); }, soften, W: () => W, H: () => H, render: c => renderer.render(scene, c) });
+  tryon.setup({ renderer, scene, rig, key, cast, fade, pose: f => hero.pose(f, 0), sharp: r => { if (Math.abs(renderer.getPixelRatio() - r) > .02) renderer.setPixelRatio(r); }, max: () => dpr,
+    home: () => { scene.add(rig); key.position.set(-6, 12, 9); key.target.position.set(0, 0, 0); key.intensity = .95; soften(2048); layout(); }, soften, W: () => W, H: () => H });
   layout(); load = .9;
   await renderer.compileAsync(scene, cam).catch(() => {});
   // Dress rehearsal: draw every state once so nothing compiles mid-show, then pick the sharpness this device can hold.
@@ -254,9 +280,8 @@ function paint() {
   const c = COLORS[cur];
   $$('.picker button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.c === cur));
   $$('.cname').forEach(e => e.textContent = c.name);
-  const big = $('#bigname'); big.textContent = c.name; big.style.setProperty('--n', c.name.length);
-  big.getAnimations().forEach(a => a.cancel());
-  if (!calm.matches) big.animate([{ fontVariationSettings: '"wdth" 75', opacity: 0 }, { fontVariationSettings: '"wdth" 125', opacity: 1 }], { duration: 900, easing: 'cubic-bezier(.2,.8,.2,1)' });
+  const big = $('#bigname'); big.innerHTML = `<span>${c.name}</span>`; words = true; big.style.setProperty('--n', c.name.length);
+  if (!calm.matches) big.firstChild.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 500, easing: 'ease-out' });
 }
 
 /* ---------- loop ---------- */
@@ -310,7 +335,7 @@ function frame(now) {
 
   // page colour
   const c = COLORS[look]; if (!intro || intro.open) for (const k in rgb) rgb[k].lerp(tmp.set(c[k]), ease(5));
-  const css = (a, b) => tmp.copy(a).lerp(b, smooth(clamp(s.b))).getStyle(), root = document.documentElement.style;
+  const mixed = (a, b) => tmp.copy(a).lerp(b, smooth(clamp(s.b))), css = (a, b) => mixed(a, b).getStyle(), root = document.documentElement.style;
   root.setProperty('--bg', css(rgb.bg, rgb.pale)); root.setProperty('--ink', tmp.copy(s.b > .5 ? rgb.dark : rgb.ink).getStyle());
 
   // words
@@ -322,10 +347,12 @@ function frame(now) {
   const word = (el, at) => {
     const q = p - at, o = (1 - smooth(clamp((Math.abs(q) - .22) / .3))) * (1 - clamp(shopT * 2.5));
     el.style.opacity = o; el.style.visibility = o > .01 ? 'visible' : 'hidden';
-    if (o > .01) { el.style.fontVariationSettings = `"wdth" ${mix(125, 75, clamp(Math.abs(q) * 1.9)).toFixed(1)}`; el.style.transform = `translate(-50%,-50%) scale(${(1 + q * .35).toFixed(3)})`; }
+    if (o > .01) { el.style.transform = `translate(-50%,-50%) scale(${(1 + q * .35).toFixed(3)})`; }
   };
   word($('#through'), 4);
-  $('#bigname').style.opacity = clamp(shopT * 2 - 1); 
+  // the colour's name stays behind the glasses, stepping aside only for the scenes that fill the background themselves
+  const quiet = Math.max(1 - smooth(clamp((Math.abs(p - 4) - .45) / .3)), smooth(clamp(s.all * 4)), smooth(clamp(s.ex * 3))) * (1 - shopT);
+  $('#bigname').style.opacity = 1 - quiet; $('#bigname').style.setProperty('--s', smooth(shopT));
   $('#dock').style.opacity = 1 - clamp(shopT * 3); $('#dock').inert = shop;
   $('#panel').style.setProperty('--k', smooth(clamp(shopT * 1.6 - .6))); 
 
@@ -336,7 +363,7 @@ function frame(now) {
     const v = f().project(cam); labels[j].style.transform = `translate(${((v.x + 1) / 2 * W).toFixed(1)}px,${((1 - v.y) / 2 * H).toFixed(1)}px)`;
   });
   labels.forEach(e => { e.style.opacity = lo; e.style.visibility = lo ? 'visible' : 'hidden'; });
-  renderer.render(scene, cam);
+  present(mixed(rgb.bg, rgb.pale).clone(), s.b > .5 ? rgb.dark : rgb.ink);
 }
 const at = (o, x, y, z) => o.localToWorld(new THREE.Vector3(x, y, z));
 const PARTS = [
@@ -393,7 +420,7 @@ function wearIt() {
 $('#try').onclick = () => { if (!hero) return; location.hash = '#tryon'; wearIt(); tryon.camera(); };
 history.scrollRestoration = 'manual';
 
-setQty(1); paint(); route();
+setQty(1); paint(); route(); document.fonts?.ready.then(() => { words = true; });
 if (renderer) {
   if (!plain) { rgb.bg.set(NIGHT.bg); rgb.ink.set('#fff'); }
   document.documentElement.style.setProperty('--bg', (shop ? rgb.pale : rgb.bg).getStyle());
