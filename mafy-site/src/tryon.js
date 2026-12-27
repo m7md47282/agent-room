@@ -1,5 +1,6 @@
 // Virtual try-on. The camera picture is processed on the device and never leaves it.
 import * as THREE from 'three';
+import { Steady } from './steady.js';
 
 const $ = s => document.querySelector(s);
 const cam = new THREE.PerspectiveCamera(63, 1, .5, 400); // the lens the face tracker assumes
@@ -8,6 +9,7 @@ const P = new THREE.Vector3(), Q = new THREE.Quaternion(), S = new THREE.Vector3
 const hide = new THREE.MeshBasicMaterial({ colorWrite: false });
 const skin = new THREE.ShadowMaterial({ color: '#2b1108', opacity: .24 }); // the shadow the frame drops on the face
 const lit3 = [];
+let fPos, fRot, fFit, when = 0;
 let skull, side = 0, mesh, tracker, loading, stream, video, busy = false, photo = null, seen = 0, session = 0, api, lit = 1;
 export const ar = { on: false, mirror: false, face: false };
 
@@ -146,15 +148,20 @@ function result(r) {
   // seat them: lenses level with the eyes, bridge on the nose, as wide as this face
   const eye = (V(a, 33, 1) + V(a, 133, 1) + V(a, 263, 1) + V(a, 362, 1)) / 4, wide = V(a, 356, 0) - V(a, 127, 0);
   M.fromArray(g.getPoseTransformMatrix().getPackedDataList()).decompose(P, Q, S);
+  const fresh = !ar.face || photo || !fPos, now = performance.now(), dt = Math.min(.2, Math.max(.008, (now - when) / 1000)); when = now;
+  if (fresh) { fPos = new Steady(.45, .7, 1.6); fRot = new Steady(.45, 10, .1); fFit = new Steady(.25, 0); }
+  // position is steadied as seen on screen, with depth (the noisiest part) on its own scale
+  const z = Math.max(8, -P.z), [px, py, pz] = fPos.next([P.x / z * 45, P.y / z * 45, Math.log(z) * 12], dt), zs = Math.exp(pz / 12);
+  head.position.set(px / 45 * zs, py / 45 * zs, -zs);
+  if (!fresh && fRot.x[0] * Q.x + fRot.x[1] * Q.y + fRot.x[2] * Q.z + fRot.x[3] * Q.w < 0) Q.set(-Q.x, -Q.y, -Q.z, -Q.w);
+  head.quaternion.set(...fRot.next([Q.x, Q.y, Q.z, Q.w], dt)).normalize(); head.scale.copy(S.lengthSq() ? S : one);
   // On photos of the real frame it spans 1.07 of the face as the camera sees it. Up close the frame looks bigger than the
   // temples behind it, so allow for that; then the arms open just enough to pass the sides of the head.
-  const D = Math.max(12, -P.z), size = THREE.MathUtils.clamp(wide * 1.07 / 14.36 * (D - V(a, 168, 2)) / (D - (V(a, 127, 2) + V(a, 356, 2)) / 2), .68, 1.2);
-  api.pose(-THREE.MathUtils.clamp((wide * .5 + .15 - 6.92 * size) / (8 * size), .02, .3) / 1.53);
-  const near = ar.face && !photo, jump = near ? P.distanceTo(head.position) : 0;
-  const t = near ? THREE.MathUtils.clamp(.45 + jump * .5, 0, 1) : 1; // steady when still, instant when moving
-  head.position.lerp(P, t); head.quaternion.slerp(Q, near ? THREE.MathUtils.clamp(.45 + head.quaternion.angleTo(Q) * 6, 0, 1) : 1); head.scale.copy(S.lengthSq() ? S : one);
-  const f = near ? .2 : 1;
-  wear.position.lerp(P.set(0, eye - .5 * size, Math.max(V(a, 6, 2), V(a, 168, 2)) + .3), f); wear.scale.lerp(S.setScalar(size), f); wear.rotation.x = -.05; skull.scale.set(wide * .49, 10.5, 9);
+  // The fit itself hardly changes, so talking or blinking does not move the glasses.
+  const D = Math.max(12, zs), raw = THREE.MathUtils.clamp(wide * 1.07 / 14.36 * (D - V(a, 168, 2)) / (D - (V(a, 127, 2) + V(a, 356, 2)) / 2), .68, 1.2);
+  const [size, level, deep, half] = fFit.next([raw, eye, Math.max(V(a, 6, 2), V(a, 168, 2)), wide / 2], dt);
+  api.pose(-THREE.MathUtils.clamp((half + .15 - 6.92 * size) / (8 * size), .02, .3) / 1.53);
+  wear.position.set(0, level - .5 * size, deep + .3); wear.scale.setScalar(size); wear.rotation.x = -.05; skull.scale.set(half * .98, 10.5, 9);
   api.key.target.position.copy(head.position); api.key.position.set(head.position.x + side * 7, head.position.y + 9, head.position.z + 20);
   seen = 0; if (!ar.face) say(''); ar.face = head.visible = true;
 }

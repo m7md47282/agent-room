@@ -78,18 +78,20 @@ function dyed(opts, lens) {
         diffuseColor.rgb=mix(mix(u_a,u_a2,sp),mix(u_b,u_b2,sp),e);
         diffuseColor.a=mix(u_oa,u_ob,e);
         ${lens ? 'diffuseColor.a=mix(.34,diffuseColor.a,vB.x);'
-          : 'diffuseColor.rgb*=.93+.14*n3(vO*vec3(.9,2.2,1.6)+9.);'}`)
+          : 'diffuseColor.rgb*=.965+.07*n3(vO*vec3(.9,2.2,1.6)+9.);'}`)
       .replace('#include <aomap_fragment>', lens ? `
         reflectedLight.indirectDiffuse*=.3+.7*vB.x; reflectedLight.indirectSpecular*=.35+.65*vB.x;
         { vec3 wr=inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix); float wx=wr.x/max(.2,wr.z)+wr.y*.55;
           float w=smoothstep(.02,.1,wx)*smoothstep(.62,.5,wx)*(1.-.8*smoothstep(.27,.285,wx)*smoothstep(.325,.31,wx))*smoothstep(.1,.5,wr.z)*smoothstep(-.6,.25,wr.y);
           reflectedLight.indirectSpecular+=u_win*w*vec3(1.,.99,.97)*.1*vB.x; }` : `
         float ao=vB.x, nv=saturate(dot(normal,normalize(vViewPosition))), so=saturate(pow(nv+ao,2.)-1.+ao);
-        reflectedLight.indirectDiffuse*=ao*ao*.5+ao*.5;
+        // the lamp is close, so its light fades across the frame
+        float fall=clamp(.84+.75*vViewPosition.x/vViewPosition.z+.035*vO.y,.55,1.08); reflectedLight.directDiffuse*=fall; reflectedLight.indirectDiffuse*=fall;
+        reflectedLight.indirectDiffuse*=ao*ao*.6+ao*.4;
         clearcoatSpecularIndirect*=so; clearcoatSpecularDirect*=.4+.6*so;
         { vec3 wr=inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix); float wx=wr.x/max(.2,wr.z)+wr.y*.55;
           float w=smoothstep(.02,.1,wx)*smoothstep(.62,.5,wx)*(1.-.8*smoothstep(.27,.285,wx)*smoothstep(.325,.31,wx))*smoothstep(.1,.5,wr.z)*smoothstep(-.6,.25,wr.y);
-          clearcoatSpecularIndirect+=u_win*w*vec3(1.,.99,.97)*.07*so; }
+          clearcoatSpecularIndirect+=u_win*w*vec3(1.,.99,.97)*.17*so; }
         // light that enters behind and comes out here, deeper in colour the more acetate it crosses
         vec3 thru=pow(max(diffuseColor.rgb,vec3(.004)),vec3(.5+vB.y*1.5))*exp(-vB.y*1.6);
         reflectedLight.indirectDiffuse+=getIBLIrradiance(-normal)*RECIPROCAL_PI*thru*(.3+.7*ao)*.4;
@@ -106,6 +108,15 @@ function dyed(opts, lens) {
         outgoingLight*=u_cast;
         #include <opaque_fragment>`);
   };
+  if (!lens) { const base = m.onBeforeCompile; m.onBeforeCompile = s => { base(s);
+    // hand polish: the shine is never perfectly flat, and never evenly clean
+    s.fragmentShader = s.fragmentShader.replace('#include <clearcoat_normal_fragment_begin>', `#include <clearcoat_normal_fragment_begin>
+      { vec3 q=vO*1.7; float e0=n3(q); vec3 g=vec3(n3(q+vec3(.15,0,0)),n3(q+vec3(0,.15,0)),n3(q+vec3(0,0,.15)))-e0; clearcoatNormal=normalize(clearcoatNormal-normalMatrix*g*.085); }`)
+      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.clearcoatRoughness=clamp(material.clearcoatRoughness+.05*n3(vO*vec3(3.,5.,3.))-.02,.04,1.);')
+      .replace('uniform float u_win', 'uniform mat3 normalMatrix; uniform float u_win'); }; }
+  // Edge pixels are only partly covered. Read the surface where it really is, not past its edge, or the outline sparkles.
+  { const base = m.onBeforeCompile; m.onBeforeCompile = s => { base(s);
+    s.vertexShader = '#undef varying\n#define varying centroid out\n' + s.vertexShader; s.fragmentShader = '#undef varying\n#define varying centroid in\n' + s.fragmentShader; }; }
   m.customProgramCacheKey = () => lens ? 'lens' : 'frame';
   m.u = u; return m;
 }
@@ -120,7 +131,7 @@ export class Glasses extends THREE.Group {
   constructor(G, full) {
     super();
     // Polished acetate: colour comes from inside, shine from one clear polished surface.
-    const frame = this.frame = dyed({ roughness: .55, specularIntensity: 0, clearcoat: 1, clearcoatRoughness: .13 });
+    const frame = this.frame = dyed({ roughness: .55, specularIntensity: 0, clearcoat: 1, clearcoatRoughness: .085 });
     const lens = this.lens = dyed({ roughness: .015, ior: 1.5, depthWrite: false }, true);
     lens.forceSinglePass = true;
     this.front = new THREE.Mesh(G.front, frame); this.add(this.front);
@@ -177,24 +188,27 @@ export class Contact extends THREE.Mesh {
     super(new THREE.PlaneGeometry(30, 34).rotateX(-Math.PI / 2).translate(0, 0, -5));
     const rt = () => new THREE.WebGLRenderTarget(512, 512, { depthBuffer: true });
     this.rt = [rt(), rt(), rt()]; this.renderOrder = -2; this.position.y = floor - .01;
-    this.cam = new THREE.OrthographicCamera(-15, 15, 17, -17, 0, 3.4); this.cam.position.set(0, floor - .02, -5); this.cam.rotation.x = Math.PI / 2; this.cam.layers.set(1);
-    this.depth = new THREE.ShaderMaterial({ side: THREE.DoubleSide, vertexShader: 'varying float d;void main(){vec4 p=modelViewMatrix*vec4(position,1.);d=-p.z;gl_Position=projectionMatrix*p;}',
-      fragmentShader: 'varying float d;void main(){float k=clamp(1.-d/3.4,0.,1.);gl_FragColor=vec4(pow(k,14.),pow(k,3.)*.75,0.,1.);}' });
+    this.cam = new THREE.OrthographicCamera(-15, 15, 17, -17, 0, 7); this.cam.position.set(0, floor - .02, -5); this.cam.rotation.x = Math.PI / 2; this.cam.layers.set(1);
+    this.depth = new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { lean: { value: 0 } }, vertexShader: 'uniform float lean;varying float d;void main(){vec4 p=modelViewMatrix*vec4(position,1.);d=-p.z;p.xy+=lean*d*vec2(.42,-.62);gl_Position=projectionMatrix*p;}',
+      fragmentShader: 'uniform float lean;varying float d;void main(){if(lean>.5){gl_FragColor=vec4(1.-d*.06,1.-d*.06,0.,1.);return;}float k=clamp(1.-d/3.4,0.,1.);gl_FragColor=vec4(pow(k,14.),pow(k,3.)*.75,0.,1.);}' });
     this.blur = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { t: { value: null }, d: { value: new THREE.Vector2() } }, vertexShader: 'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}',
       fragmentShader: 'varying vec2 v;uniform sampler2D t;uniform vec2 d;void main(){vec2 s=vec2(0.);float w=0.;for(int i=-12;i<=12;i++){float x=float(i)/12.,g=exp(-x*x*3.);w+=g;s+=g*vec2(texture2D(t,v+d*x*.012).r,texture2D(t,v+d*x*.055).g);}gl_FragColor=vec4(s/w,0.,1.);}' });
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.blur); this.quad.frustumCulled = false; this.k = { value: 0 };
-    this.material = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { t: { value: this.rt[0].texture }, k: this.k },
+    this.material = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { t: { value: this.rt[0].texture }, u: { value: this.rt[2].texture }, k: this.k },
       vertexShader: 'varying vec2 v;void main(){v=vec2(position.x/30.+.5,(position.z+5.)/34.+.5);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-      fragmentShader: 'varying vec2 v;uniform sampler2D t;uniform float k;void main(){vec2 s=texture2D(t,v).rg;float e=smoothstep(0.,.08,v.x)*smoothstep(1.,.92,v.x)*smoothstep(0.,.08,v.y)*smoothstep(1.,.92,v.y);gl_FragColor=vec4(.02,.012,.02,(1.-(1.-s.r*.75)*(1.-s.g*.62))*k*e);}' });
+      fragmentShader: 'varying vec2 v;uniform sampler2D t,u;uniform float k;void main(){vec2 s=texture2D(t,v).rg,c=texture2D(u,v).rg;float e=smoothstep(0.,.08,v.x)*smoothstep(1.,.92,v.x)*smoothstep(0.,.08,v.y)*smoothstep(1.,.92,v.y);gl_FragColor=vec4(.02,.012,.02,(1.-(1.-s.r*.7)*(1.-s.g*.42)*(1.-mix(c.r,c.g,.55)*.34))*k*e);}' });
   }
   // Redrawn only when the pose changes. `rig` is the parent of the glasses and of this mesh.
   draw(renderer, scene, rig, key) {
     if (key === this.key) return; this.key = key;
     rig.updateMatrixWorld(true); rig.add(this.cam); this.cam.updateMatrixWorld(true);
     const bg = new THREE.Color(), al = renderer.getClearAlpha(), shadows = renderer.shadowMap.autoUpdate; renderer.getClearColor(bg); renderer.shadowMap.autoUpdate = false; renderer.setClearColor(0, 1);
-    scene.overrideMaterial = this.depth; renderer.setRenderTarget(this.rt[0]); renderer.clear(); renderer.render(scene, this.cam); scene.overrideMaterial = null;
     const c = this.blur.uniforms, pass = (from, to, x, y) => { c.t.value = this.rt[from].texture; c.d.value.set(x, y); renderer.setRenderTarget(this.rt[to]); renderer.render(this.quad, this.cam2 ||= new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)); };
-    pass(0, 1, 1, 0); pass(1, 0, 0, 1); pass(0, 1, .7, 0); pass(1, 0, 0, .7);
+    // twice: straight down for where it touches, then leaning away from the key light for the shadow it throws
+    for (const [lean, rt, w] of [[0, 0, 1], [1, 2, .62]]) {
+      this.depth.uniforms.lean.value = lean; scene.overrideMaterial = this.depth; renderer.setRenderTarget(this.rt[rt]); renderer.clear(); renderer.render(scene, this.cam); scene.overrideMaterial = null;
+      pass(rt, 1, w, 0); pass(1, rt, 0, w); pass(rt, 1, .7 * w, 0); pass(1, rt, 0, .7 * w);
+    }
     renderer.setRenderTarget(null); renderer.setClearColor(bg, al); renderer.shadowMap.autoUpdate = shadows; rig.remove(this.cam);
   }
 }

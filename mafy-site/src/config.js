@@ -8,16 +8,16 @@ export const BRAND = {
 // frame: product colour. Lenses are clear; add lens: '#hex' and tint: 0-1 for a sunglass version. bg: full-colour page. ink: text on bg. pale/dark: light page and its text.
 // spots: second colour for a tortoise pattern. alpha: below 1 makes see-through acetate.
 export const COLORS = [
-  { id: 'milk',      name: 'Milk',      frame: '#efeee2', bg: '#6f9c90', ink: '#f6fffb', pale: '#cbdad3', dark: '#12342b' },
-  { id: 'cherry',    name: 'Cherry',    frame: '#c4081f', bg: '#ef3340', ink: '#fff4f0', pale: '#ffdcd8', dark: '#4a0410' },
-  { id: 'tangerine', name: 'Tangerine', frame: '#f4510b', bg: '#ff8a3c', ink: '#3b1200', pale: '#ffe2cb', dark: '#4a1a02' },
-  { id: 'butter',    name: 'Butter',    frame: '#f5c21d', bg: '#ffdb5c', ink: '#3a2700', pale: '#fff2c2', dark: '#443000' },
-  { id: 'lime',      name: 'Lime',      frame: '#9bc915', bg: '#c5e64a', ink: '#202f00', pale: '#edf8c5', dark: '#293b02' },
-  { id: 'mint',      name: 'Mint',      frame: '#35bd93', bg: '#86e0c0', ink: '#04291f', pale: '#d5f6ea', dark: '#06382b' },
-  { id: 'sky',       name: 'Sky',       frame: '#4aa8ea', bg: '#8fd0fb', ink: '#04243f', pale: '#daf0ff', dark: '#073053' },
-  { id: 'cobalt',    name: 'Cobalt',    frame: '#1230d6', bg: '#3558f5', ink: '#f2f5ff', pale: '#d9e0ff', dark: '#0a1660' },
-  { id: 'lilac',     name: 'Lilac',     frame: '#9b7be8', bg: '#c5b0f7', ink: '#1f0e47', pale: '#ebe3ff', dark: '#2a1360' },
-  { id: 'bubblegum', name: 'Bubblegum', frame: '#f5589f', bg: '#ff9cc7', ink: '#470623', pale: '#ffe1ee', dark: '#560a2d' },
-  { id: 'tortoise',  name: 'Tortoise',  frame: '#b8601c', spots: '#2a0f05', bg: '#d99a5b', ink: '#2b1204', pale: '#f6e2cb', dark: '#3a1a07' },
-  { id: 'black',     name: 'Black',     frame: '#0b0b0d', bg: '#8d8f96', ink: '#0a0a0c', pale: '#e3e3e6', dark: '#0d0d10' },
+  { id: 'milk', name: 'Milk', frame: '#ece8dc', bg: '#587a70', ink: '#f6fffb', pale: '#d3ddd7', dark: '#15332b' },
+  { id: 'cherry', name: 'Cherry', frame: '#9c1428', bg: '#cf9189', ink: '#36060d', pale: '#f0dfda', dark: '#3d0a12' },
+  { id: 'paprika', name: 'Paprika', frame: '#c2451a', bg: '#dd9f7c', ink: '#351104', pale: '#f3e2d6', dark: '#40170a' },
+  { id: 'honey', name: 'Honey', frame: '#cc902a', bg: '#e3c283', ink: '#332205', pale: '#f4ead3', dark: '#3b2809' },
+  { id: 'olive', name: 'Olive', frame: '#676c33', bg: '#b1b384', ink: '#1e2109', pale: '#e8e8d8', dark: '#272a10' },
+  { id: 'pine', name: 'Pine', frame: '#1b5945', bg: '#86aa9a', ink: '#06231a', pale: '#dbe7e0', dark: '#0c3026' },
+  { id: 'mist', name: 'Mist', frame: '#86abc4', bg: '#466679', ink: '#f4f9fc', pale: '#dce7ec', dark: '#12303f' },
+  { id: 'cobalt', name: 'Cobalt', frame: '#213fae', bg: '#92a3d4', ink: '#0a1540', pale: '#e0e4f1', dark: '#101d52' },
+  { id: 'lilac', name: 'Lilac', frame: '#a08dc6', bg: '#66578a', ink: '#f8f5ff', pale: '#e4deed', dark: '#2a2040' },
+  { id: 'blush', name: 'Blush', frame: '#d8999b', bg: '#85494f', ink: '#fff5f3', pale: '#f1e2e0', dark: '#45191e' },
+  { id: 'tortoise', name: 'Tortoise', frame: '#b0601f', spots: '#2a1007', bg: '#c9a27c', ink: '#2b1204', pale: '#efe4d6', dark: '#3a1a07' },
+  { id: 'black', name: 'Black', frame: '#0c0c0e', bg: '#a09d98', ink: '#0a0a0c', pale: '#e5e3df', dark: '#121214' },
 ];
