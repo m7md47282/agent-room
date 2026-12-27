@@ -8,7 +8,7 @@ import { eyeShape, field, bend, path, half, HINGE, LEN, smoothstep } from './src
 await Simp.ready; await Enc.ready;
 
 // 2D fields on a fine grid, read back with a smooth (Catmull-Rom) filter
-const G = .02, X0 = -.12, Y0 = -3.3, NX = 400, NY = 330, FE = new Float64Array(NX * NY), FO = new Float64Array(NX * NY), f2 = field(eyeShape(720));
+const G = .02, X0 = -.12, Y0 = -3.3, NX = 400, NY = 330, FE = new Float64Array(NX * NY), FO = new Float64Array(NX * NY), f2 = field(eyeShape(720), 1400);
 for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) { const [e, o] = f2(X0 + i * G, Y0 + j * G); FE[j * NX + i] = e; FO[j * NX + i] = o; }
 const w = t => [(-t + 2 * t * t - t ** 3) / 2, (2 - 5 * t * t + 3 * t ** 3) / 2, (t + 4 * t * t - 3 * t ** 3) / 2, (-t * t + t ** 3) / 2];
 function read(F, x, y) {
@@ -18,11 +18,11 @@ function read(F, x, y) {
 const smin = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k / 4; };
 const smax = (a, b, k) => -smin(-a, -b, k);
 function solid(x, y, z) { // the front, before it is bent round the face
-  const ax = Math.abs(x), e = read(FE, ax, y), o = read(FO, ax, y), d2 = smax(o, -e, .03), r = .095;
-  const h = .215 - .05 * Math.exp(Math.min(0, d2) / .13); // milled flat, eased towards the edges
+  const ax = Math.abs(x), e = read(FE, ax, y), o = read(FO, ax, y), d2 = smax(o, -e, .03), r = .085;
+  const h = .19 - .035 * Math.exp(Math.min(0, d2) / .1); // milled flat, eased towards the edges
   const qx = d2 + r, qz = Math.abs(z) - h + r;
   let d = Math.min(Math.max(qx, qz), 0) + Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) - r;
-  const px = (ax - .9 - (y + .75) * -.2 + (z + .3) * .35) / .15, py = (y + .72) / .66, pz = (z + .36) / .4; // nose pads
+  const px = (ax - 1.0 + (y + .45) * .4 + (z + .3) * .35) / .13, py = (y + .45) / .62, pz = (z + .36) / .4; // nose pads
   const k = Math.hypot(px, py, pz); d = smin(d, (k - 1) * .17, .16);
   return d;
 }
@@ -62,7 +62,7 @@ function arm(rows, corner) { // right arm, a polished bar with small radius edge
   const P = [], N = [], I = [], n = ring.length;
   const at = (s, q) => {
     const left = LEN - s, end = left < .55 ? Math.sqrt(Math.max(0, 1 - (1 - left / .55) ** 2)) : 1, tk = left < .2 ? Math.sqrt(Math.max(0, 1 - (1 - left / .2) ** 2)) : 1, start = Math.min(1, .86 + 3.5 * s);
-    const hx = (.18 - .03 * smoothstep(s, 0, 5)) * tk * start, hy = half(s) * end * (.9 + .1 * start), rr = Math.min(r, hx * .95, hy * .95);
+    const hx = (.165 - .03 * smoothstep(s, 0, 5)) * tk * start, hy = half(s) * end * (.9 + .1 * start), rr = Math.min(r, hx * .95, hy * .95);
     const p = path(s), p2 = path(s + .01), a = Math.atan2(p2[1] - p[1], .01), u = q[0] * (hx - rr) + q[2] * rr, v = q[1] * (hy - rr) + q[3] * rr;
     return [p[0] + u, p[1] + v * Math.cos(a), p[2] + v * Math.sin(a)];
   };
@@ -78,14 +78,14 @@ function arm(rows, corner) { // right arm, a polished bar with small radius edge
   return { P: new Float32Array(P), N: new Float32Array(N), I: new Uint32Array(I) };
 }
 function simplify(m, target, err) {
-  const [I, e] = Simp.simplifyWithAttributes(m.I, m.P, 3, m.N, 3, [.6, .6, .6], null, target * 3, err);
+  const [I, e] = Simp.simplifyWithAttributes(m.I, m.P, 3, m.N, 3, [.6, .6, .6], null, Math.min(target * 3, m.I.length), err);
   const map = new Map(), P = [], N = [], J = I.map(i => { let k = map.get(i); if (k === undefined) { map.set(i, k = map.size); P.push(...m.P.subarray(i * 3, i * 3 + 3)); N.push(...m.N.subarray(i * 3, i * 3 + 3)); } return k; });
   console.log(`  ${m.I.length / 3} -> ${I.length / 3} triangles, ${map.size} points, error ${e.toFixed(5)}`);
   return { P: new Float32Array(P), N: new Float32Array(N), I: new Uint32Array(J) };
 }
 console.time('sculpt');
-const front = nets(.036), right = arm(220, 7);
-const parts = { front: simplify(front, 34000, .0012), arm: simplify(right, 7000, .0006), frontLow: simplify(front, 5200, .01), armLow: simplify(right, 900, .01) };
+const front = nets(.027), right = arm(220, 7);
+const parts = { front: simplify(front, 32000, .0008), arm: simplify(right, 7000, .0006), frontLow: simplify(front, 5200, .01), armLow: simplify(right, 900, .01) };
 console.timeEnd('sculpt');
 
 // bake: how much sky each point sees (AO), and how thick the acetate is under it

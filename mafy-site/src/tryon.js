@@ -6,14 +6,17 @@ const cam = new THREE.PerspectiveCamera(63, 1, .5, 400); // the lens the face tr
 const head = new THREE.Group(), wear = new THREE.Group(), M = new THREE.Matrix4();
 const P = new THREE.Vector3(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
 const hide = new THREE.MeshBasicMaterial({ colorWrite: false });
-let mesh, tracker, loading, stream, video, busy = false, photo = null, seen = 0, session = 0, api, lit = 1;
+const skin = new THREE.ShadowMaterial({ color: '#2b1108', opacity: .24 }); // the shadow the frame drops on the face
+const lit3 = [];
+let skull, side = 0, mesh, tracker, loading, stream, video, busy = false, photo = null, seen = 0, session = 0, api, lit = 1;
 export const ar = { on: false, mirror: false, face: false };
 
 // api: { scene, rig, home(), W(), H(), render(cam) }
 export function setup(a) {
   api = a;
-  mesh = new THREE.Mesh(new THREE.BufferGeometry(), hide); mesh.frustumCulled = false; mesh.renderOrder = -5;
-  const skull = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 24), hide); // hides the arms behind the head
+  mesh = new THREE.Mesh(new THREE.BufferGeometry(), skin); mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.renderOrder = -4; mesh.position.z = .02;
+  const mask = new THREE.Mesh(mesh.geometry, hide); mask.frustumCulled = false; mask.renderOrder = -5; head.add(mask);
+  skull = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 24), hide); // hides the arms behind the head
   skull.scale.set(7, 10.5, 9); skull.position.set(0, 1.5, -5.2); skull.renderOrder = -5;
   head.add(mesh, skull, wear); head.visible = false; api.scene.add(head);
   $('#arclose').onclick = () => { location.hash = '#shop'; };
@@ -28,10 +31,10 @@ function sheet(show, text) { $('#arsheet').hidden = !show; if (text) $('#arwhy')
 
 export function open() {
   ar.on = true; ar.face = false; head.visible = false; $('#ar').hidden = false; $('#arshot').hidden = true;
-  wear.add(api.rig); blocked(false); sheet(true, 'See the glasses on your face, live.');
+  wear.add(api.rig); api.soften(128); api.rig.traverse(o => { if (o.isMesh && o.receiveShadow) { o.receiveShadow = false; lit3.push(o); } }); blocked(false); sheet(true, 'See the glasses on your face, live.');
 }
 export function close() {
-  ar.on = false; session++; stop(); photo = null; head.visible = false; api.home(); $('#ar').hidden = true;
+  ar.on = false; session++; stop(); photo = null; head.visible = false; api.cast.value.set(1, 1, 1); for (const o of lit3.splice(0)) o.receiveShadow = true; api.home(); $('#ar').hidden = true;
   $('#gl').style.transform = ''; $('#arcv').getContext('2d').clearRect(0, 0, 1e4, 1e4);
 }
 function stop() { stream?.getTracks().forEach(t => t.stop()); stream = null; busy = false; }
@@ -103,8 +106,13 @@ function paint(src) {
   const c = $('#arcv'); if (c.width !== src.width || c.height !== src.height) { c.width = src.width; c.height = src.height; }
   c.getContext('2d').drawImage(src, 0, 0);
   const x = tiny.getContext('2d', { willReadFrequently: true }); x.drawImage(src, 0, 0, 8, 8);
-  const d = x.getImageData(0, 0, 8, 8).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i] + d[i + 1] + d[i + 2];
-  lit += (THREE.MathUtils.clamp(s / 192 / 118, .4, 1.25) - lit) * .15; // the glasses follow the light in the room
+  // the glasses take on the room: how bright it is, its colour, and which side the light comes from
+  const d = x.getImageData(0, 0, 8, 8).data, c3 = [0, 0, 0]; let s = 0, lr = 0;
+  for (let i = 0; i < d.length; i += 4) { const v = d[i] + d[i + 1] + d[i + 2]; s += v; lr += v * ((i / 4) % 8 < 4 ? -1 : 1); for (let q = 0; q < 3; q++) c3[q] += d[i + q]; }
+  lit += (THREE.MathUtils.clamp(s / 192 / 125, .35, 1.1) - lit) * (photo ? 1 : .15);
+  side += (THREE.MathUtils.clamp(lr / (s || 1) * 4, -1, 1) - side) * (photo ? 1 : .1);
+  const m = s / 3 || 1, tone = q => THREE.MathUtils.clamp(1 + (c3[q] / m - 1) * .55, .45, 1.5), cc = api.cast.value;
+  cc.r += (tone(0) - cc.r) * .3; cc.g += (tone(1) - cc.g) * .3; cc.b += (tone(2) - cc.b) * .3;
 }
 
 // Called every animation frame. The picture shown is always the one the pose was measured on, so the glasses never lag behind.
@@ -119,7 +127,8 @@ export function tick() {
   const src = photo || grab, W = api.W(), H = api.H(), k = (photo ? Math.min : Math.max)(W / src.width, H / src.height) || 1, w = src.width * k, h = src.height * k;
   cam.aspect = w / h; cam.setViewOffset(w, h, (w - W) / 2, (h - H) / 2, W, H);
   $('#arcv').style.objectFit = photo ? 'contain' : 'cover';
-  api.scene.environmentIntensity = lit; api.render(cam); api.scene.environmentIntensity = 1;
+  api.sharp(Math.min(api.max(), Math.max(.75, 1.35 / k))); // as sharp as the camera picture, not sharper
+  api.key.intensity = .95 * lit; api.scene.environmentIntensity = lit; api.render(cam); api.scene.environmentIntensity = 1;
 }
 
 const V = (a, i, n) => a[i * 5 + n]; // metric face mesh: x y z u v, in centimetres
@@ -132,17 +141,21 @@ function result(r) {
   if (!geo.index) { geo.setIndex([...g.getMesh().getIndexBufferList()]); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3)); }
   const p = geo.attributes.position;
   for (let i = 0; i < n; i++) p.setXYZ(i, V(a, i, 0), V(a, i, 1), V(a, i, 2) - .25);
-  p.needsUpdate = true;
+  p.needsUpdate = true; geo.computeVertexNormals();
 
   // seat them: lenses level with the eyes, bridge on the nose, as wide as this face
   const eye = (V(a, 33, 1) + V(a, 133, 1) + V(a, 263, 1) + V(a, 362, 1)) / 4, wide = V(a, 356, 0) - V(a, 127, 0);
-  const size = THREE.MathUtils.clamp(wide / 14.6, .85, 1.12);
   M.fromArray(g.getPoseTransformMatrix().getPackedDataList()).decompose(P, Q, S);
+  // On photos of the real frame it spans 1.07 of the face as the camera sees it. Up close the frame looks bigger than the
+  // temples behind it, so allow for that; then the arms open just enough to pass the sides of the head.
+  const D = Math.max(12, -P.z), size = THREE.MathUtils.clamp(wide * 1.07 / 14.36 * (D - V(a, 168, 2)) / (D - (V(a, 127, 2) + V(a, 356, 2)) / 2), .68, 1.2);
+  api.pose(-THREE.MathUtils.clamp((wide * .5 + .15 - 6.92 * size) / (8 * size), .02, .3) / 1.53);
   const near = ar.face && !photo, jump = near ? P.distanceTo(head.position) : 0;
   const t = near ? THREE.MathUtils.clamp(.45 + jump * .5, 0, 1) : 1; // steady when still, instant when moving
   head.position.lerp(P, t); head.quaternion.slerp(Q, near ? THREE.MathUtils.clamp(.45 + head.quaternion.angleTo(Q) * 6, 0, 1) : 1); head.scale.copy(S.lengthSq() ? S : one);
   const f = near ? .2 : 1;
-  wear.position.lerp(P.set(0, eye - .2, V(a, 6, 2) + .55), f); wear.scale.lerp(S.setScalar(size), f); wear.rotation.x = -.045;
+  wear.position.lerp(P.set(0, eye - .5 * size, Math.max(V(a, 6, 2), V(a, 168, 2)) + .3), f); wear.scale.lerp(S.setScalar(size), f); wear.rotation.x = -.05; skull.scale.set(wide * .49, 10.5, 9);
+  api.key.target.position.copy(head.position); api.key.position.set(head.position.x + side * 7, head.position.y + 9, head.position.z + 20);
   seen = 0; if (!ar.face) say(''); ar.face = head.visible = true;
 }
 

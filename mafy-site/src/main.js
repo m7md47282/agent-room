@@ -3,7 +3,7 @@ import { BRAND, COLORS } from './config.js';
 import * as tryon from './tryon.js';
 import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js';
 import studioFile from '../vendor/studio/studio.exr.js';
-import { Contact, Glasses, geometries, outline, sunPatch, sweep, windowLight } from './glasses.js';
+import { Contact, Glasses, geometries, outline, sunPatch, sweep, windowLight, cast } from './glasses.js';
 
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), mix = (a, b, t) => a + (b - a) * t;
@@ -17,7 +17,7 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const base = { az: 0, el: 0, w: 20, tw: 20, x: 0, y: 0, z: 0, roll: 0, ox: 0, oy: 0, fold: 0, ex: 0, b: 0, all: 0, sun: 0, floor: 0 };
 const SHOTS = [
   { az: -20, el: 10, w: 20.5, tw: 21.5, ox: 0, z: -2, y: -1.9, floor: 1, oy: .02 },
-  { az: 38, el: 22, w: 8.6, x: 4.2, y: .5, z: -.6, roll: -9, ox: .33, oy: .13 },
+  { az: 34, el: 20, w: 9.4, x: 4, y: .5, z: -.6, roll: -9, ox: .33, oy: .13 },
   { az: 82, el: 4, w: 14, x: 6, y: .3, z: -4.2, ox: .2, oy: .12, b: 1 },
   { az: 50, el: 17, w: 31, tw: 24, z: -2.6, ex: 1, ox: .17, oy: .1, b: 1 },
   { az: 2, el: 0, w: 6.1, x: 3.5, y: 0, z: 0 },
@@ -92,6 +92,7 @@ function studio(dark) {
   if (dark) return night = t;
   room?.dispose(); room = t; scene.environment = t.texture;
 }
+const soften = n => { key.shadow.mapSize.set(n, n); key.shadow.map?.dispose(); key.shadow.map = null; };
 const LIGHT = { level: .62, turn: 1.05 }; // turn: the photographed lamps stand left and right, never in front
 
 const PITCH = { x: 20, y: 9.6 };
@@ -131,7 +132,7 @@ function draw(now) {
   paths.forEach((el, n) => { const q = smooth(clamp(n % 2 ? drawn * 1.6 - .6 : drawn * 1.25)); el.style.strokeDasharray = `${q} 2`; el.style.opacity = q > .001 ? 1 : 0; });
   if (drawn < 1) return requestAnimationFrame(draw);
   document.body.classList.add('ready');
-  if (plain) finish(); else light(false), intro = { t: 0, n: 0, kick: 0, show: [6, 2, 8, 4, 1, 7, 3, 5].filter(i => i !== cur).slice(0, HITS.length).map(i => COLORS[i]) };
+  if (plain) finish(); else light(false), intro = { t: 0, n: 0, kick: 0, show: [7, 3, 9, 5, 2, 8, 4, 6].filter(i => i !== cur).slice(0, HITS.length).map(i => COLORS[i]) };
   requestAnimationFrame(frame);
 }
 function finish() {
@@ -145,7 +146,7 @@ const over = (t, a, b) => clamp((t - a) / (b - a));
 const glide = t => t * t * t * (t * (t * 6 - 15) + 10), slam = t => 1 - (1 - t) ** 4;
 // The opening, one pair only: darkness and a creeping light, then the lights slam on and every hit
 // brings a colour and throws the camera further out; blackout; a last blast lands on the first scroll shot.
-const NIGHT = { frame: '#08080a', lens: '#030304', bg: '#050506' };
+const NIGHT = { frame: '#08080a', bg: '#050506' };
 const DIVE = { ...base, az: -45, el: -45, w: 5.6, tw: 4.6, x: -5.6, y: -1.1, z: -.5, roll: -16 };
 const HITS = [ // [time, camera]. Hits stay over a third of a second apart: faster full-screen flashes are unsafe.
   [2.3, { az: -36, el: -40, w: 6.2, tw: 5, x: -4.4, y: -1.5, z: -.4, roll: -10 }],
@@ -216,7 +217,8 @@ async function start() {
     const hit = new THREE.Mesh(new THREE.BoxGeometry(15, 7, 3), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, transparent: true, opacity: 0 }));
     hit.userData.i = i; g.add(hit); g.hit = hit; scene.add(g); return g;
   });
-  tryon.setup({ scene, rig, home: () => scene.add(rig), W: () => W, H: () => H, render: c => renderer.render(scene, c) });
+  tryon.setup({ scene, rig, key, cast, pose: f => hero.pose(f, 0), sharp: r => { if (Math.abs(renderer.getPixelRatio() - r) > .02) renderer.setPixelRatio(r); }, max: () => dpr,
+    home: () => { scene.add(rig); key.position.set(-6, 12, 9); key.target.position.set(0, 0, 0); key.intensity = .95; soften(2048); layout(); }, soften, W: () => W, H: () => H, render: c => renderer.render(scene, c) });
   layout(); load = .9;
   await renderer.compileAsync(scene, cam).catch(() => {});
   renderer.render(scene, cam); load = 1;
@@ -322,7 +324,7 @@ function frame(now) {
 }
 const at = (o, x, y, z) => o.localToWorld(new THREE.Vector3(x, y, z));
 const PARTS = [
-  () => at(hero.lenses[1], -3.5, 1.7, -.2), () => at(hero.front, 0, .95, 0),
+  () => at(hero.lenses[1], -3.5, 1.95, -.2), () => at(hero.front, 0, 1.44, 0),
   () => at(hero.hinges[0], 0, .3, 0), () => at(hero.temples[1], 0, .3, -5),
 ];
 

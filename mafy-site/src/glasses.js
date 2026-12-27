@@ -1,22 +1,16 @@
 // The glasses. The shape comes ready-made from sculpt.mjs; this file gives it acetate, lenses, metal and light.
 import * as THREE from 'three';
 import { MeshoptDecoder } from 'meshoptimizer/decoder';
-import { CX, LEN, HINGE as H, bend, eyeShape, field, path } from './shape.js';
+import { CX, HINGE as H, bend, eyeShape, field, path, rimShape } from './shape.js';
 import model from './model.bin.js';
 
 const HINGE = new THREE.Vector3(...H), EYE = eyeShape(160), flat = field(EYE);
 
 // Outline of the right half, drawn by the intro: [silhouette from bridge top round to bridge bottom, lens edge]
 export function outline() {
-  const cx = 3.4, cy = .6, out = [];
-  for (let i = 0; i <= 200; i++) {
-    const t = Math.PI * (.999 - i / 200 * 1.998), dx = Math.cos(t), dy = Math.sin(t);
-    let r = 1; while (r < 6 && flat(cx + dx * r, cy + dy * r)[1] < 0 && cx + dx * r > 0) r += .04;
-    for (let lo = r - .04, k = 0; k < 8; k++) { const m = (lo + r) / 2; if (flat(cx + dx * m, cy + dy * m)[1] < 0) lo = m; else r = m; }
-    const x = cx + dx * r; if (x > .04) out.push([x, cy + dy * r, bend(x) + .16]);
-  }
-  out.unshift([0, out[0][1], .16]); out.push([0, out.at(-1)[1], .16]);
-  return [out, EYE.map(([x, y]) => [x, y, bend(x) + .16])];
+  const R = rimShape(420).filter(([x]) => x > .02).sort((a, b) => Math.atan2(b[1] - .6, b[0] - 3.4) - Math.atan2(a[1] - .6, a[0] - 3.4));
+  const k = R.reduce((m, p, i) => p[0] < .1 && p[1] > 1.2 && (m < 0 || p[0] < R[m][0]) ? i : m, -1), out = [...R.slice(k), ...R.slice(0, k)];
+  return [out, EYE].map(l => l.map(([x, y]) => [x, y, bend(x) + .16]));
 }
 
 function unpack({ n, i, v, t }, flip, depth) {
@@ -58,6 +52,7 @@ function coreGeometry(side) { // the steel wire inside each arm, seen through cl
 
 // While `on` is 1 the colour change follows a vertical edge crossing the screen (in pixels) instead.
 export const sweep = { on: { value: 0 }, x: { value: 0 } };
+export const cast = { value: new THREE.Color(1, 1, 1) }; // colour of the light in the room, used by the try-on
 export const windowLight = { value: 1 }; // a tall studio window, reflected by lenses and polish as you move round
 
 // Acetate / lens material whose colour floods outward from the bridge.
@@ -65,12 +60,12 @@ function dyed(opts, lens) {
   const col = () => ({ value: new THREE.Color() }), u = { a: col(), b: col(), a2: col(), b2: col(), oa: { value: 1 }, ob: { value: 1 }, p: { value: 1 } };
   const m = new THREE.MeshPhysicalMaterial({ transparent: true, side: lens ? THREE.DoubleSide : THREE.FrontSide, ...opts });
   m.onBeforeCompile = s => {
-    for (const k in u) s.uniforms['u_' + k] = u[k]; s.uniforms.u_on = sweep.on; s.uniforms.u_x = sweep.x; s.uniforms.u_win = windowLight;
+    for (const k in u) s.uniforms['u_' + k] = u[k]; s.uniforms.u_on = sweep.on; s.uniforms.u_x = sweep.x; s.uniforms.u_win = windowLight; s.uniforms.u_cast = cast;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aD; attribute vec2 aB; varying float vD; varying vec2 vB; varying vec3 vO;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvD=aD; vB=aB; vO=position;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
       varying float vD; varying vec2 vB; varying vec3 vO;
-      uniform vec3 u_a,u_b,u_a2,u_b2; uniform float u_win,u_oa,u_ob,u_p,u_on,u_x;
+      uniform vec3 u_a,u_b,u_a2,u_b2; uniform vec3 u_cast; uniform float u_win,u_oa,u_ob,u_p,u_on,u_x;
       float h3(vec3 p){p=fract(p*.3183+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
       float n3(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
         return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),
@@ -82,13 +77,13 @@ function dyed(opts, lens) {
         float sp=smoothstep(.36,.58,nn)*(.82+.18*n3(vO*5.));
         diffuseColor.rgb=mix(mix(u_a,u_a2,sp),mix(u_b,u_b2,sp),e);
         diffuseColor.a=mix(u_oa,u_ob,e);
-        ${lens ? 'diffuseColor.a*=mix(.62,1.,smoothstep(-2.,1.6,vO.y)); diffuseColor.a=mix(.92,diffuseColor.a,vB.x);'
+        ${lens ? 'diffuseColor.a=mix(.34,diffuseColor.a,vB.x);'
           : 'diffuseColor.rgb*=.93+.14*n3(vO*vec3(.9,2.2,1.6)+9.);'}`)
       .replace('#include <aomap_fragment>', lens ? `
         reflectedLight.indirectDiffuse*=.3+.7*vB.x; reflectedLight.indirectSpecular*=.35+.65*vB.x;
         { vec3 wr=inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix); float wx=wr.x/max(.2,wr.z)+wr.y*.55;
           float w=smoothstep(.02,.1,wx)*smoothstep(.62,.5,wx)*(1.-.8*smoothstep(.27,.285,wx)*smoothstep(.325,.31,wx))*smoothstep(.1,.5,wr.z)*smoothstep(-.6,.25,wr.y);
-          reflectedLight.indirectSpecular+=u_win*w*vec3(1.,.99,.97)*.12*vB.x; }` : `
+          reflectedLight.indirectSpecular+=u_win*w*vec3(1.,.99,.97)*.1*vB.x; }` : `
         float ao=vB.x, nv=saturate(dot(normal,normalize(vViewPosition))), so=saturate(pow(nv+ao,2.)-1.+ao);
         reflectedLight.indirectDiffuse*=ao*ao*.5+ao*.5;
         clearcoatSpecularIndirect*=so; clearcoatSpecularDirect*=.4+.6*so;
@@ -103,7 +98,12 @@ function dyed(opts, lens) {
         reflectedLight.indirectDiffuse*=mix(vec3(1.),diffuseColor.rgb*diffuseColor.rgb*.42,rim*clear*1.3); reflectedLight.directDiffuse*=1.-rim*clear;
         diffuseColor.a=mix(diffuseColor.a,max(diffuseColor.a,.78),rim);`)
       // highlights stay solid even where the material is see-through
-      .replace('#include <opaque_fragment>', `diffuseColor.a=clamp(diffuseColor.a+dot(${lens ? 'totalSpecular' : 'clearcoatSpecularDirect+clearcoatSpecularIndirect'},vec3(.33))*.9,0.,1.);
+      .replace('#include <opaque_fragment>', lens ? `
+        // clear glass: almost nothing, plus a reflection laid over it, cooled by the anti-glare coating
+        { vec3 sp=totalSpecular*vec3(.8,1.,.9); float L=max(max(sp.r,sp.g),max(sp.b,1e-4)), veil=min(.85,pow(L,.62)*.8), a=1.-(1.-diffuseColor.a)*(1.-veil);
+          outgoingLight=mix(totalDiffuse,sp/L*min(1.,.55+L),veil/max(a,1e-3))*u_cast; diffuseColor.a=a; }
+        #include <opaque_fragment>` : `diffuseColor.a=clamp(diffuseColor.a+dot(clearcoatSpecularDirect+clearcoatSpecularIndirect,vec3(.33))*.9,0.,1.);
+        outgoingLight*=u_cast;
         #include <opaque_fragment>`);
   };
   m.customProgramCacheKey = () => lens ? 'lens' : 'frame';
@@ -120,8 +120,8 @@ export class Glasses extends THREE.Group {
   constructor(G, full) {
     super();
     // Polished acetate: colour comes from inside, shine from one clear polished surface.
-    const frame = this.frame = dyed({ roughness: .55, specularIntensity: 0, clearcoat: 1, clearcoatRoughness: .045 });
-    const lens = this.lens = dyed({ roughness: .015, ior: 1.6, depthWrite: false }, true);
+    const frame = this.frame = dyed({ roughness: .55, specularIntensity: 0, clearcoat: 1, clearcoatRoughness: .13 });
+    const lens = this.lens = dyed({ roughness: .015, ior: 1.5, depthWrite: false }, true);
     lens.forceSinglePass = true;
     this.front = new THREE.Mesh(G.front, frame); this.add(this.front);
     this.lenses = G.lens.map(g => { const m = new THREE.Mesh(g, lens); m.renderOrder = 2; this.add(m); return m; });
@@ -137,8 +137,8 @@ export class Glasses extends THREE.Group {
   metalwork(arm, s) {
     const steel = new THREE.MeshStandardMaterial({ color: '#cfcac2', metalness: 1, roughness: .24 }), hg = new THREE.Group();
     const add = (g, x, y, z, rx = 0) => { const m = new THREE.Mesh(g, steel); m.position.set(x, y, z); m.rotation.x = rx; hg.add(m); return m; };
-    for (let k = 0; k < 5; k++) add(new THREE.CylinderGeometry(.075, .075, .085, 28), 0, (k - 2) * .093, 0);
-    add(new THREE.CylinderGeometry(.05, .05, .02, 20), 0, .243, 0); // screw head
+    for (let k = 0; k < 5; k++) add(new THREE.CylinderGeometry(.06, .06, .07, 28), 0, (k - 2) * .077, 0);
+    add(new THREE.CylinderGeometry(.04, .04, .02, 20), 0, .2, 0); // screw head
     for (const [k, z] of [[-1, -.32], [1, .1]]) add(new THREE.CapsuleGeometry(.11, k < 0 ? .38 : .08, 6, 20), s * .035, 0, z, Math.PI / 2).scale.x = .28; // leaves
     hg.position.set(s * (HINGE.x - .24), HINGE.y, HINGE.z - .02); this.add(hg); this.hinges.push(hg);
     const core = new THREE.Mesh(coreGeometry(s), steel); core.renderOrder = -1; arm.add(core);
@@ -154,7 +154,7 @@ export class Glasses extends THREE.Group {
     });
   }
   dye(c, instant) {
-    for (const [m, col, spot, op] of [[this.frame, c.frame, c.spots || c.frame, c.alpha ?? 1], [this.lens, c.lens, c.lens, c.tint ?? .7]]) {
+    for (const [m, col, spot, op] of [[this.frame, c.frame, c.spots || c.frame, c.alpha ?? 1], [this.lens, c.lens || '#dfe8ea', c.lens || '#dfe8ea', c.tint ?? .05]]) {
       const u = m.u;
       if (u.p.value > .5) { u.a.value.copy(u.b.value); u.a2.value.copy(u.b2.value); u.oa.value = u.ob.value; }
       u.b.value.set(col); u.b2.value.set(spot); u.ob.value = op; u.p.value = instant ? 1 : 0;
@@ -222,7 +222,7 @@ export function sunPatch() {
         float eye=smoothstep(soft,-soft,s.x)*inb, all=smoothstep(soft,-soft,s.y)*inb, fr=clamp(all-eye,0.,1.);
         float tm=max(box(vec2(p.x-6.9,-p.y+4.),vec2(.12,7.5),.7),box(vec2(p.x+6.6,-p.y+4.),vec2(.12,7.5),.7))*.45;
         float sh=max(fr*.62,tm*(1.-all)*.7);
-        float a=max(sh,eye*.42); vec3 c=mix(vec3(.03,.02,.03),lens,eye/(eye+sh+.001));
+        float a=max(sh,eye*.09); vec3 c=mix(vec3(.03,.02,.03),lens,eye/(eye+sh+.001));
         gl_FragColor=vec4(c,a*k);
         #include <colorspace_fragment>
       }` });
