@@ -53,17 +53,25 @@ const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(26, 1, .1, 40
 let hero, chorus = [], sun, W = 1, H = 1, dpr = Math.min(devicePixelRatio, 2);
 scene.add(rig);
 
-let room;
-function studio() { // softboxes that give the acetate its long highlights
+let room, night;
+const key = new THREE.DirectionalLight('#fff', 1.6);
+function studio(dark) { // softboxes that give the acetate its long highlights
   const s = new THREE.Scene(), box = (c, i, w, h, pos) => {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(i), side: THREE.DoubleSide }));
     m.position.set(...pos); m.lookAt(0, 0, 0); s.add(m);
   };
+  if (dark) { box('#fff', 22, 1.1, 26, [-15, 2, 9]); box('#fff', 20, 1, 26, [14, 3, -10]); box('#fff', 14, .8, 24, [6, -2, 17]); box('#fff', 12, .8, 24, [-8, 0, -16]);
+    box('#fff', 14, 22, 1.2, [0, 14, -9]); box('#fff', 9, 20, 1, [0, -13, 9]);
+    s.add(new THREE.Mesh(new THREE.SphereGeometry(40, 32, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color(.03, .032, .04), side: THREE.BackSide }))); }
+  else {
   s.add(new THREE.Mesh(new THREE.SphereGeometry(40, 32, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color(COLORS[cur].pale).lerp(new THREE.Color('#fff'), .35).multiplyScalar(.5), side: THREE.BackSide })));
   box('#fff', 7, 16, 5, [0, 17, 6]); box('#fff', 5, 3, 18, [-17, 4, 9]); box('#fff', 3.4, 5, 14, [18, 3, 3]);
   box('#fff', 3, 12, 3, [3, 8, -18]); box('#fff', 2.2, 2, 12, [9, 1, 17]); box('#000', 1, 26, 12, [0, -16, 4]);
-  const g = new THREE.PMREMGenerator(renderer), t = g.fromScene(s, .012); g.dispose(); room?.dispose(); room = t;
-  s.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); }); scene.environment = t.texture;
+  }
+  const g = new THREE.PMREMGenerator(renderer), t = g.fromScene(s, .012); g.dispose();
+  s.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); });
+  if (dark) return night = t;
+  room?.dispose(); room = t; scene.environment = t.texture;
 }
 
 const PITCH = { x: 20, y: 9.6 };
@@ -86,6 +94,7 @@ function aim(s, dAz, dEl) {
 
 /* ---------- intro: a line draws the frame while the model builds, then becomes it ---------- */
 const FRONT = { ...base, w: 21, tw: 18.5 };
+const plain = shop || calm.matches; // straight to the page, no show
 let load = 0, drawn = 0, intro = null, look = cur, rush = 1;
 const shapes = outline(), paths = $$('#intro path');
 function sketch() {
@@ -102,61 +111,62 @@ function draw(now) {
   paths.forEach((el, n) => { const q = smooth(clamp(n % 2 ? drawn * 1.6 - .6 : drawn * 1.25)); el.style.strokeDasharray = `${q} 2`; el.style.opacity = q > .001 ? 1 : 0; });
   if (drawn < 1) return requestAnimationFrame(draw);
   document.body.classList.add('ready');
-  if (calm.matches || shop) finish(); else intro = { t: 0, n: 0, show: [6, 2, 8, 4, 1, 7, 3, 5].filter(i => i !== cur).slice(0, 6).concat(cur) };
+  if (plain) finish(); else light(false), intro = { t: 0, n: 0, kick: 0, pace: 1, show: [6, 2, 8, 4, 1, 7, 3, 5].filter(i => i !== cur).slice(0, HITS.length).map(i => COLORS[i]) };
   requestAnimationFrame(frame);
 }
 function finish() {
-  scene.environmentRotation.y = 0; chorus.forEach(g => { g.rotation.set(0, 0, 0); g.visible = false; });
+  scene.environmentRotation.y = 0; light(true); look = cur;
   intro = null; document.body.classList.remove('intro'); document.body.classList.add('live');
 }
 for (const n of ['pointerdown', 'wheel', 'keydown']) addEventListener(n, () => { if (intro) rush = 3; }, { passive: true }); // impatient? play it faster
 const over = (t, a, b) => clamp((t - a) / (b - a));
-const glide = t => t * t * t * (t * (t * 6 - 15) + 10);
-// Shots of the opening. The camera dives to the lower-left corner (-45, -45), slides along the rim,
-// pulls far back while the colours change, then lands on the first scroll shot.
+const glide = t => t * t * t * (t * (t * 6 - 15) + 10), slam = t => 1 - (1 - t) ** 4;
+// The opening, one pair only: darkness and a creeping light, then the lights slam on and every hit
+// brings a colour and throws the camera further out; blackout; a last blast lands on the first scroll shot.
+const NIGHT = { frame: '#08080a', lens: '#030304', bg: '#050506' };
 const DIVE = { ...base, az: -45, el: -45, w: 5.6, tw: 4.6, x: -5.6, y: -1.1, z: -.5, roll: -16 };
-const SLIDE = { ...DIVE, az: -30, el: -37, w: 6.6, tw: 5.4, x: -3.6, y: -1.7, roll: -8 };
-const WIDE = { ...base, az: 20, el: 14, w: 58, tw: 44, z: -2, roll: 5 };
-const MOVES = [[.3, 1.4, FRONT, DIVE], [1.4, 2.25, DIVE, SLIDE], [2.25, 3.9, SLIDE, WIDE], [3.9, 5.5, WIDE, SHOTS[0]]];
-const BEATS = [1.2, 2.45, 2.78, 3.11, 3.44, 3.77, 4.2];
-const END = 5.5;
-function splash(c, slow) { // the page colour bursts out from behind the glasses
-  const d = document.createElement('i'); d.style.background = c.bg; $('#splash').append(d);
-  d.animate([{ clipPath: 'circle(0% at 50% 50%)' }, { clipPath: 'circle(75% at 50% 50%)' }], { duration: (slow ? 900 : 480) / rush, easing: 'cubic-bezier(.3,.1,.2,1)', fill: 'forwards' })
-    .onfinish = () => { rgb.bg.set(c.bg); requestAnimationFrame(() => requestAnimationFrame(() => d.remove())); };
+const HITS = [ // [time, camera]. Hits stay over a third of a second apart: faster full-screen flashes are unsafe.
+  [2.3, { az: -36, el: -40, w: 6.2, tw: 5, x: -4.4, y: -1.5, z: -.4, roll: -10 }],
+  [2.88, { az: 48, el: -24, w: 9, tw: 6.5, x: 3.8, y: 0, z: -.4, roll: 16 }],
+  [3.4, { az: -72, el: 12, w: 13, tw: 9, x: -5.4, z: -2.6, roll: -12 }],
+  [3.88, { az: 38, el: 48, w: 17, tw: 13, x: 1, z: -2, roll: 14 }],
+  [4.32, { az: -40, el: -34, w: 23, tw: 17, z: -2, roll: -14 }],
+  [4.72, { az: 30, el: 20, w: 31, tw: 23, z: -2, roll: 9 }],
+  [5.1, { az: 0, el: 0, w: 42, tw: 31, z: -2 }],
+].map(([t, c]) => [t, { ...base, ...c }]);
+const BLACKOUT = 5.55, BLAST = 6.3, END = 7.8, AFAR = { ...base, az: 38, el: -22, w: 50, tw: 36, z: -2, roll: 10 };
+function light(on) { scene.environment = (on ? room : night).texture; key.intensity = on ? 1.6 : 0; }
+function splash(bg, ms, close) { // the page colour bursts out from behind the glasses, or is swallowed by the dark
+  const d = document.createElement('i'), a = ['circle(0% at 50% 50%)', 'circle(75% at 50% 50%)']; $('#splash').append(d);
+  d.style.background = close ? rgb.bg.getStyle() : bg; if (close) { rgb.bg.set(bg); a.reverse(); }
+  d.animate(a.map(clipPath => ({ clipPath })), { duration: ms / rush, easing: 'cubic-bezier(.2,.5,.2,1)', fill: 'forwards' })
+    .onfinish = () => { if (!close) rgb.bg.set(bg); requestAnimationFrame(() => requestAnimationFrame(() => d.remove())); };
 }
 function play(dt) {
-  const t = intro.t += dt * rush, o = intro;
-  while (o.n < BEATS.length && t > BEATS[o.n]) {
-    look = o.show[o.n]; hero.dye(COLORS[look]); splash(COLORS[look], !o.n || o.n === BEATS.length - 1); o.n++;
-  }
-  const [a, b, from, to] = MOVES.find(m => t < m[1]) || MOVES.at(-1), k = over(t, a, b);
-  // the slide keeps drifting between two fast moves, so the camera never stops dead
-  const e = from === DIVE ? k * .5 + glide(k) * .5 : glide(k), s = lerpShot(from, to, e);
-  for (const w of ['w', 'tw']) s[w] = from[w] * (to[w] / from[w]) ** e; // even zoom speed
-  scene.environmentRotation.y = Math.sin(over(t, .3, 2.6) * Math.PI) * 1.5; // light runs along the rim
-  o.ring = glide(over(t, 2.3, 3.7)) * (1 - glide(over(t, 3.95, 4.95)));
-  o.pace = t < 2.3 ? 1.1 : t > BEATS.at(-1) ? 1.5 : 4.2;
+  const o = intro, t = o.t += dt * rush, hit = (c, ms) => { look = COLORS.indexOf(c); hero.dye(c); splash(c.bg, ms); light(true); o.kick = 1; };
+  while (o.n < HITS.length && t >= HITS[o.n][0]) { hit(o.show[o.n], o.n ? 340 : 480); o.pace = o.n ? 5 : 3; o.n++; }
+  if (!o.dark && t >= BLACKOUT) { o.dark = 1; o.pace = 6; hero.dye(NIGHT); splash(NIGHT.bg, 260, true); light(false); }
+  if (!o.blast && t >= BLAST) { o.blast = 1; o.pace = 2; hit(COLORS[cur], 620); }
+  o.kick *= Math.exp(-dt * rush * 6);
+
+  let from = FRONT, to = DIVE, e = glide(over(t, .35, 2.1)) * .94 + .06 * over(t, 0, 2.3); // creep in
+  if (t >= BLAST) { from = AFAR; to = SHOTS[0]; e = slam(over(t, BLAST, END)); }
+  else if (t >= BLACKOUT) { from = HITS.at(-1)[1]; to = AFAR; e = glide(over(t, BLACKOUT - .1, BLAST)); }
+  else if (o.n) { from = o.n > 1 ? HITS[o.n - 2][1] : DIVE; to = HITS[o.n - 1][1]; const a = HITS[o.n - 1][0]; e = slam(over(t, a, (HITS[o.n]?.[0] ?? BLACKOUT) + .12)); }
+  const s = lerpShot(from, to, e), shake = o.kick * Math.sin(t * 62);
+  for (const w of ['w', 'tw']) s[w] = from[w] * (to[w] / from[w]) ** e * (1 - .1 * o.kick * (t < BLAST)); // even zoom, punched on each hit
+  s.roll += shake * 2.2; s.x += shake * s.w * .008; s.y += o.kick * Math.cos(t * 51) * s.w * .008;
+  // in the dark, one strip of light travels round the frame
+  scene.environmentRotation.y = o.dark && !o.blast ? mix(-1.4, 1.2, over(t, BLACKOUT, BLAST)) : t < HITS[0][0] ? mix(-2.2, 1.5, over(t, 0, HITS[0][0])) : 0;
   if (t >= END) finish();
   return s;
-}
-// Every colour leaves the middle pair, circles it, and drops back in.
-function ring(o) {
-  const tall = W / H < 1, rx = tall ? 13.5 : 21.5, ry = tall ? 27 : 11.5;
-  chorus.forEach((g, j) => {
-    const k = clamp(o.ring * 1.35 - (j % 3) * .11); g.visible = k > .01; if (!g.visible) return;
-    const q = j / chorus.length * Math.PI * 2 + o.t * .55 - (1 - k) * 1.8;
-    g.position.set(Math.cos(q) * rx * k, Math.sin(q) * ry * k, -3 - 6 * (1 - k)); g.scale.setScalar(.56 * k);
-    g.rotation.set(0, (1 - k) * 3 + Math.sin(q) * .35, 0);
-  });
 }
 
 async function start() {
   renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 1;
-  studio();
-  const key = new THREE.DirectionalLight('#fff', 1.6); key.position.set(-6, 12, 9); scene.add(key);
+  studio(true); studio(); key.position.set(-6, 12, 9); scene.add(key);
   hero = new Glasses(await geometries(false, v => load = v * .6), true); rig.add(hero);
-  const c = COLORS[cur]; hero.dye(calm.matches || shop ? c : { frame: c.ink, lens: c.lens }, true);
+  hero.dye(plain ? COLORS[cur] : NIGHT, true);
   sun = sunPatch(); rig.add(sun);
   const low = await geometries(true, v => load = .6 + v * .25);
   chorus = COLORS.map((c, i) => {
@@ -224,7 +234,6 @@ function frame(now) {
   });
 
   hero.tick(intro ? dt * intro.pace * rush : dt); hero.pose(s.fold, s.ex);
-  if (intro) ring(intro);
   settle = intro ? 0 : settle + (1 - settle) * ease(1.5);
   rig.rotation.set(pitch * smooth(shopT), wave(cx, cy) + yaw * smooth(shopT), 0);
   hero.position.y = Math.sin(t * 1.1) * .12 * idle * (1 - a) * settle;
@@ -235,7 +244,7 @@ function frame(now) {
   aim(s, sx * 5 * (1 - a * .5) * settle, sy * 3 * settle);
 
   // page colour
-  const c = COLORS[look]; for (const k in rgb) if (!intro || k !== 'bg') rgb[k].lerp(tmp.set(c[k]), ease(5));
+  const c = COLORS[look]; if (!intro) for (const k in rgb) rgb[k].lerp(tmp.set(c[k]), ease(5));
   const css = (a, b) => tmp.copy(a).lerp(b, smooth(clamp(s.b))).getStyle(), root = document.documentElement.style;
   root.setProperty('--bg', css(rgb.bg, rgb.pale)); root.setProperty('--ink', tmp.copy(s.b > .5 ? rgb.dark : rgb.ink).getStyle());
 
@@ -315,8 +324,9 @@ history.scrollRestoration = 'manual';
 
 setQty(1); paint(); route();
 if (renderer) {
-  document.documentElement.style.setProperty('--bg', COLORS[cur][shop ? 'pale' : 'bg']);
-  document.documentElement.style.setProperty('--ink', COLORS[cur][shop ? 'dark' : 'ink']);
+  if (!plain) { rgb.bg.set(NIGHT.bg); rgb.ink.set('#fff'); }
+  document.documentElement.style.setProperty('--bg', (shop ? rgb.pale : rgb.bg).getStyle());
+  document.documentElement.style.setProperty('--ink', (shop ? rgb.dark : rgb.ink).getStyle());
   addEventListener('resize', () => { layout(); sketch(); });
   sketch(); requestAnimationFrame(draw);
   start().catch(e => { console.error(e); document.body.classList.add('flat', 'live'); document.body.classList.remove('intro'); });
