@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { BRAND, COLORS } from './config.js';
-import { glass, lift } from './glass.js';
+import { film, strike } from './film.js';
+import { glass } from './glass.js';
+import { Word, ready } from './space.js';
 import * as tryon from './tryon.js';
 import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js';
 import studioFile from '../vendor/studio/studio.exr.js';
@@ -107,34 +109,53 @@ const LIGHT = { level: .4, turn: 1.05 }; // turn: the photographed lamps stand l
 const PITCH = { x: 20, y: 9.6 };
 let cols = 4;
 const slot = i => { const r = Math.ceil(COLORS.length / cols); return [(i % cols - (cols - 1) / 2) * PITCH.x, ((r - 1) / 2 - Math.floor(i / cols)) * PITCH.y]; };
-// Draws the scene. When a word is showing, the floor behind the lenses is drawn first on its own, for the glass to bend.
-let words = true;
-const back = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }), near = new THREE.WebGLRenderTarget(4, 4, { samples: 4 }), flat = new THREE.MeshBasicMaterial(), size = new THREE.Vector2(), named = ['#through', '#bigname'].map(q => $(q));
-const vec = (v, c, a) => { c.getRGB(tmp3, THREE.SRGBColorSpace); return a === undefined ? v.set(tmp3.r, tmp3.g, tmp3.b) : v.set(tmp3.r, tmp3.g, tmp3.b, a); }, tmp3 = {};
-function present(bg, ink) {
-  const seen = named.map(e => +e.style.opacity || 0), on = !document.body.classList.contains('intro') && Math.max(...seen) > .01 && frame.s.all < .05;
-  glass.u_ref.value = on ? mix(.45, 1, seen[0]) : 0;
+// The room behind the glasses: the colour's name stands on the floor in giant letters, far enough back to be out of focus.
+const nameW = new Word(), lookW = new Word(), dirt = new THREE.Color(), dirt2 = new THREE.Color(); scene.add(nameW, lookW);
+let named = null, fresh = 1; // what is written, and how far its arrival has got
+const reach = v => (W / H < 1 ? v.tw : v.w) / (2 * Math.tan(13 * rad) * Math.min(W / H, 1.65)); // how far the camera stands in a shot
+function stand(s, bg, ink, dt) {
+  const tall = W / H < 1, inside = shopT > .5, side = tall && !inside, at = COLORS[cur].name + side, on = clear * (1 - (s.all > 0) * smooth(clamp(s.all * 4))) * smooth(Math.abs(shopT * 2 - 1));
+  if (named !== at + inside) { fresh -= dt * 6; if (fresh <= 0 || named === null) { fresh = 0; named = at + inside; nameW.write([COLORS[cur].name], side ? 'semi-expanded' : 'expanded'); } } else fresh = Math.min(1, fresh + dt * 2.2);
+  const put = (g, v, back, width, turn, op, face, edge) => {
+    const d = reach(v), D = d * back, room = (d + D) * 2 * Math.tan(13 * rad); // height of the view that far away
+    const len = side && g === nameW ? Math.min(room * .8, room * W / H * .74 / (g.ratio * .72)) : Math.min(room * W / H * width, (g === lookW ? room * .7 : v.y + d * Math.sin(v.el * rad) + (d + D) * Math.tan((11.6 - v.el) * rad) - floorY) / (g.ratio * .72));
+    g.visible = op > .004; if (!g.visible) return; g.size(len, side && g === nameW, len * .07);
+    const az = turn * rad; g.rotation.y = az; const from = (v.az + (s.az - v.az) * (inside ? 1 : .8)) * rad; // in the shop it stays behind the glasses, clear of the panel
+    g.position.set(s.x * (g === lookW ? 1 : .4) - Math.sin(from) * D, 0, s.z - Math.cos(from) * D);
+    g.position.y = g === lookW ? s.y + room * .035 : side ? v.y - Math.sin(v.el * rad) * D + room * .07 : mix(s.y - Math.sin(s.el * rad) * D + room * .1, floorY - g.low, s.floor);
+    g.u.a.value = op; g.foot.material.uniforms.a.value = op * s.floor; g.u.haze.value = g === lookW || side ? 0 : .75;
+    g.ink(dirt.copy(bg).lerp(ink, face), dirt2.copy(bg).lerp(ink, edge));
+  };
+  const look4 = 1 - smooth(clamp((Math.abs(p - 4) - .3) / .3)), quiet = Math.max(look4, smooth(clamp(s.ex * 3))) * (1 - shopT), lone = 1 - clamp(shopT * 3);
+  // it turns less than the camera does, so moving round the glasses shows its sides
+  put(nameW, inside ? VIEWS.front : SHOTS[0], side ? .95 : .5, inside && !tall ? .49 : .92, s.az * (inside ? .85 : .62), on * fresh * (1 - quiet), .24, .56);
+  put(lookW, SHOTS[4], 3.1, .78, s.az * .55 - 7, clear * look4 * lone, .96, .5);
+}
+
+// Draws the scene. What stands behind the lenses is drawn first on its own, in focus, for the glass to bend.
+const back = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }), near = new THREE.WebGLRenderTarget(4, 4, { samples: 4 }), flat = new THREE.MeshBasicMaterial(), size = new THREE.Vector2();
+const vec = (v, c) => { c.getRGB(tmp3, THREE.SRGBColorSpace); return v.set(tmp3.r, tmp3.g, tmp3.b); }, tmp3 = {};
+let clear = 0; // the room and the glass come to life once the opening is over
+function present(s, bg, ink, dt) {
+  if (intro) {
+    clear = 0; nameW.visible = lookW.visible = false; reel.focus = cam.userData.reach; vec(reel.bgA, bg); if (wave) vec(reel.bgB, wave.bg);
+    reel.edge.set(sweep.x.value, sweep.soft.value, SLANT, wave ? 1 : 0); glass.u_ref.value = 0; return film(renderer, scene, cam, reel);
+  }
+  clear = Math.min(1, clear + dt * .9); stand(s, bg, ink, dt);
+  const on = s.all < .05 && (nameW.visible || lookW.visible), focus = far => { nameW.u.far.value = lookW.u.far.value = far; };
+  glass.u_ref.value = on ? smooth(clear) * mix(.5, 1, lookW.visible ? lookW.u.a.value : 0) : 0;
   if (on) {
-    if (words) { words = false; named.forEach((e, i) => lift(e, i + 1)); }
     renderer.getDrawingBufferSize(size); if (back.width !== size.x || back.height !== size.y) { back.setSize(size.x, size.y); near.setSize(size.x, size.y); }
     glass.u_res.value.copy(size); glass.u_back.value = back.texture; glass.u_near.value = near.texture; vec(glass.u_bg.value, bg);
-    const box = renderer.domElement.getBoundingClientRect(), a = {}, b = {}; bg.getRGB(a, THREE.SRGBColorSpace); ink.getRGB(b, THREE.SRGBColorSpace);
-    named.forEach((e, i) => {
-      const n = i + 1, c = glass['u_c' + n].value; if (seen[i] < .01 || !e.lifted) return c.set(0, 0, 0, 0);
-      const q = e.getBoundingClientRect(), z = q.width / e.offsetWidth, m = i ? .16 : 1;
-      glass['u_r' + n].value.set((q.left + q.width / 2 - box.left) / box.width, 1 - (q.top + q.height / 2 - box.top) / box.height, e.lifted[0] * z / box.width, e.lifted[1] * z / box.height);
-      c.set(mix(a.r, b.r, m), mix(a.g, b.g, m), mix(a.b, b.b, m), seen[i]);
-    });
-    const show = v => { hero.visible = v; };
-    renderer.shadowMap.autoUpdate = false; show(false); renderer.setRenderTarget(back); renderer.clear(); renderer.render(scene, cam); show(true);
+    renderer.shadowMap.autoUpdate = false; hero.visible = false; focus(0); renderer.setRenderTarget(back); renderer.clear(); renderer.render(scene, cam); hero.visible = true;
     cam.layers.set(3); scene.overrideMaterial = flat; renderer.setRenderTarget(near); renderer.clear(); renderer.render(scene, cam); scene.overrideMaterial = null; cam.layers.set(0);
     renderer.setRenderTarget(null); renderer.shadowMap.autoUpdate = true;
   }
-  renderer.render(scene, cam);
+  focus(1); renderer.render(scene, cam);
 }
 function layout() {
   W = innerWidth; H = innerHeight; cam.aspect = W / H; cols = W / H > 1.15 ? 4 : W / H > .75 ? 3 : 2;
-  renderer.setPixelRatio(dpr); renderer.setSize(W, H, false); words = true;
+  renderer.setPixelRatio(dpr); renderer.setSize(W, H, false);
 }
 function aim(s, dAz, dEl) {
   const [cx, cy] = slot(cur), rows = Math.ceil(COLORS.length / cols), a = s.all, tall = W / H < 1, fit = Math.min(W / H, 1.65);
@@ -143,7 +164,7 @@ function aim(s, dAz, dEl) {
   const az = (s.az + dAz) * rad, el = (s.el + dEl) * rad, X = s.x - cx * a, Y = s.y - cy * a;
   cam.position.set(X + d * Math.sin(az) * Math.cos(el), Y + d * Math.sin(el), s.z + d * Math.cos(az) * Math.cos(el));
   cam.up.set(Math.sin(s.roll * rad), Math.cos(s.roll * rad), 0); cam.lookAt(X, Y, s.z);
-  cam.near = Math.max(.1, d / 50); cam.far = d + 120;
+  cam.userData.reach = d; cam.near = Math.max(.1, d / 50); cam.far = d * 2.2 + 120;
   cam.setViewOffset(W, H, tall ? 0 : -s.ox * W, tall ? s.oy * H : 0, W, H);
 }
 
@@ -166,34 +187,38 @@ function draw(now) {
   paths.forEach((el, n) => { const q = smooth(clamp(n % 2 ? drawn * 1.6 - .6 : drawn * 1.25)); el.style.strokeDasharray = `${q} 2`; el.style.opacity = q > .001 ? 1 : 0; });
   if (drawn < 1) return requestAnimationFrame(draw);
   document.body.classList.add('ready');
-  if (plain) reveal(); else light(false), intro = { t: 0, n: 0, dt: .016, show: [7, 3, 5, 9, 1, 8, 2].filter(i => i !== cur).slice(0, HITS.length).map(i => COLORS[i]) };
+  if (plain) reveal(); else light(false), intro = { t: 0, n: 0, dt: .016, show: [11, 10, 1, 8, 7, 5].filter(i => i !== cur).slice(0, WAVES.length - 1).map(i => COLORS[i]) };
   requestAnimationFrame(frame);
 }
 function reveal() { // the page itself arrives
-  if (panel) landed();
-  scene.environmentRotation.y = 0; light(true); look = cur;
+  while (wave) landed();
+  if (!intro) light(true); look = cur;
   document.body.classList.remove('intro'); document.body.classList.add('live');
   if (location.hash === '#tryon') { intro = null; wearIt(); }
 }
 for (const n of ['pointerdown', 'wheel', 'keydown']) addEventListener(n, () => { if (intro) rush = 3; }, { passive: true }); // impatient? play it faster
 const over = (t, a, b) => clamp((t - a) / (b - a));
-// The opening, one pair only: darkness and a creeping light, then five colours, each given its moment, while the camera
-// draws back in one unbroken sweep and settles into the first scroll shot. The words arrive as it slows. No cuts, no shake.
-const NIGHT = { frame: '#08080a', bg: '#050506' };
-const HITS = [2.7, 3.65, 4.6, 5.55, 6.5], LAST = 7.45, SLIDE = 1.15; // colours glide across; the last is the visitor's own
-const OPEN = 9, END = 10.6;
-const PATH = [ // [time, camera]
-  [0, FRONT],
-  [2.5, { az: -45, el: -40, w: 6, tw: 5, x: -5.2, y: -.9, z: -.5, roll: -12 }],
-  [4.1, { az: -20, el: -20, w: 10.5, tw: 8.2, x: -2, y: -.3, z: -1, roll: -6 }],
-  [5.8, { az: 18, el: 4, w: 19, tw: 15.5, x: .3, z: -1.8, roll: -1 }],
-  [7.4, { az: 26, el: 13, w: 26, tw: 24, y: -.8, z: -2.2 }],
-  [END, SHOTS[0]],
+// The opening, cut like a product film. Three close shots in the dark, where the camera barely drifts and the light does the
+// moving; then one long pull back while the lights come up and the colours pass, right to left, down to the visitor's own.
+// `turn` is where the strips of light stand; they travel through each shot. `blur` opens the aperture; focus is on the target.
+const NIGHT = { frame: '#0b0b0d', bg: '#050506' };
+const CUTS = [
+  { at: 0, end: 2.3, turn: [-1.9, .3], from: { az: -30, el: 24, w: 6.2, tw: 5, x: -5.6, y: 1.7, z: -.6, roll: -10, blur: 2.6 }, to: { az: -20, el: 20, w: 5.4, tw: 4.4, x: -2.2, y: 1.6, z: -.1, roll: -6, blur: 2.6 } },
+  { at: 2.3, end: 4.4, turn: [.4, 2], from: { az: 62, el: 8, w: 6.4, tw: 5, x: 6.6, y: 1.2, z: -1.6, roll: 5, blur: 2.2 }, to: { az: 70, el: 12, w: 7.2, tw: 5.6, x: 6.7, y: 1.3, z: -3, roll: 3, blur: 2.2 } },
+  { at: 4.4, end: 6.4, turn: [2.4, 4.3], from: { az: -34, el: -14, w: 8.4, tw: 6.6, x: -3.4, y: -.2, z: -.2, roll: -8, blur: 1.5 }, to: { az: -22, el: -9, w: 9.2, tw: 7.2, x: -3, y: -.1, z: -.2, roll: -5, blur: 1.5 } },
+];
+const PULL = 6.4, WAVES = [6.6, 7.5, 8.4, 9.3, 10.2, 11.1], WAVE = 1.25; // five colours, then the visitor's own
+const OPEN = 11.9, END = 13.6;
+const PATH = [ // the pull back: [time, camera]
+  [PULL, { az: 24, el: -16, w: 8.5, tw: 6.8, x: 2.6, y: .3, z: -.3, roll: 7, blur: 1.6 }],
+  [8.6, { az: 12, el: -4, w: 15, tw: 13, x: 1, y: 0, z: -1, roll: 3, blur: 1 }],
+  [11, { az: -8, el: 7, w: 22.5, tw: 22, x: 0, y: -1.3, z: -1.8, blur: .5 }],
+  [END, { ...SHOTS[0], blur: 0 }],
 ].map(([t, c]) => [t, { ...base, ...c }]);
 // smooth curve through the keys (monotone cubic): speed never jumps and nothing overshoots
-const CURVES = Object.fromEntries(Object.keys(base).map(k => {
-  const zoom = k === 'w' || k === 'tw', T = PATH.map(p => p[0]), Y = PATH.map(p => zoom ? Math.log(p[1][k]) : p[1][k]), n = T.length;
-  const g = T.slice(1).map((t, i) => (Y[i + 1] - Y[i]) / (t - T[i])), M = Y.map((_, i) => !i || i === n - 1 || g[i - 1] * g[i] <= 0 ? 0 : 2 * g[i - 1] * g[i] / (g[i - 1] + g[i]));
+const CURVES = Object.fromEntries([...Object.keys(base), 'blur'].map(k => {
+  const zoom = k === 'w' || k === 'tw', T = PATH.map(p => p[0]), Y = PATH.map(p => zoom ? Math.log(p[1][k]) : p[1][k] || 0), n = T.length;
+  const g = T.slice(1).map((t, i) => (Y[i + 1] - Y[i]) / (t - T[i])), M = Y.map((_, i) => i === n - 1 || (i && g[i - 1] * g[i] <= 0) ? 0 : i ? 2 * g[i - 1] * g[i] / (g[i - 1] + g[i]) : g[0] * .5);
   return [k, t => {
     let i = 0; while (i < n - 2 && t > T[i + 1]) i++;
     const h = T[i + 1] - T[i], u = clamp((t - T[i]) / h), v = 1 - u, y = v * v * (1 + 2 * u) * Y[i] + u * v * v * h * M[i] + u * u * (3 - 2 * u) * Y[i + 1] - u * u * v * h * M[i + 1];
@@ -201,35 +226,37 @@ const CURVES = Object.fromEntries(Object.keys(base).map(k => {
   }];
 }));
 function light(on) { scene.environment = (on ? room : night).texture; key.intensity = on ? .95 : 0; windowLight.value = on ? 1 : .35; }
-// A full-height panel of colour slides in from the right; the glasses change exactly where its edge crosses them.
-let panel = null;
-function slideIn(c, sec, after) {
-  if (panel) landed();
-  hero.dye(c); sweep.on.value = 1; panel = { t: 0, sec, bg: c.bg, after };
-  $('#slide').style.background = c.bg; slide(0);
-}
-const flow = k => k < .5 ? 8 * k ** 4 : 1 - (-2 * k + 2) ** 4 / 2; // leaves softly, arrives softly
-function slide(dt) {
-  if (!panel) return;
-  const k = clamp((panel.t += dt) / panel.sec), x = 1 - flow(k);
-  sweep.x.value = x * W * dpr; $('#slide').style.transform = `translateX(${x * 100}%)`;
+// The next colour arrives from the right behind a soft, slanted edge, over the backdrop and the glasses alike.
+let wave = null; const SLANT = .22, FEATHER = .16;
+function washIn(c) { if (wave) landed(); hero.dye(c); sweep.on.value = 1; wave = { t: 0, bg: new THREE.Color(c.bg) }; wash(0); }
+function wash(dt) {
+  if (!wave) return;
+  const k = clamp((wave.t += dt) / WAVE), px = W * dpr, py = H * dpr, soft = px * FEATHER; sweep.soft.value = soft; sweep.slant.value = SLANT;
+  sweep.x.value = mix(px + py * SLANT + soft, -soft, k * k * k * (k * (k * 6 - 15) + 10));
   if (k === 1) landed();
 }
-function landed() {
-  rgb.bg.set(panel.bg); hero.set(); sweep.on.value = 0; const f = panel.after; panel = null; f?.();
-  document.documentElement.style.setProperty('--bg', rgb.bg.getStyle()); $('#slide').style.transform = 'translateX(100%)';
-}
-function play(dt, film) {
+function landed() { rgb.bg.copy(wave.bg); hero.set(); sweep.on.value = 0; wave = null; }
+const reel = { focus: 10, blur: 0, expo: 0, grade: 1, hand: 0, bgA: new THREE.Vector3(), bgB: new THREE.Vector3(), edge: new THREE.Vector4(), spot: new THREE.Vector2(.5, .54) };
+function play(dt, next) {
   const o = intro; o.dt += (dt - o.dt) * .15; // even out the clock, so one slow frame is not seen as a jerk
-  const step = o.dt * rush, t = o.t += step, next = c => { slideIn(c, SLIDE); look = COLORS.indexOf(c); };
-  if (o.n < HITS.length && t >= HITS[o.n]) { if (!o.n) light(true); next(o.show[o.n++]); }
-  if (!o.last && t >= LAST) { o.last = 1; next(COLORS[cur]); }
-  slide(step);
-  const s = {}; for (const k in base) s[k] = CURVES[k](t);
-  scene.environmentRotation.y = o.n ? 0 : mix(-2.2, 1.5, over(t, 0, HITS[0])); // in the dark, one strip of light travels round the frame
+  const step = o.dt * rush, t = o.t += step, s = {}, cut = CUTS.find(c => t < c.end);
+  if (cut) {
+    const u = clamp((t - cut.at) / (cut.end - cut.at)), a = { ...base, ...cut.from }, b = { ...base, ...cut.to };
+    for (const k in a) s[k] = mix(a[k], b[k], u);
+    scene.environmentRotation.y = mix(...cut.turn, u);
+    reel.expo = smooth(over(t, cut.at, cut.at + .7)) * (1 - smooth(over(t, cut.end - .3, cut.end)));
+  } else {
+    if (!o.day) { o.day = 1; light(true); hero.dye(o.show[0], true); rgb.bg.set(o.show[0].bg); }
+    if (o.n < WAVES.length - 1 && t >= WAVES[o.n]) { o.n++; washIn(o.show[o.n] || COLORS[cur]); look = COLORS.indexOf(o.show[o.n] || COLORS[cur]); }
+    wash(step);
+    for (const k in CURVES) s[k] = CURVES[k](t);
+    scene.environmentRotation.y = mix(-1.1, 0, smooth(over(t, PULL, OPEN))); reel.expo = smooth(over(t, PULL, PULL + 1));
+  }
+  reel.blur = s.blur; reel.grade = 1 - smooth(over(t, WAVES[4], OPEN + .7)); reel.hand = smooth(over(t, OPEN, OPEN + .8));
+  scene.environmentIntensity = cut ? 1 : mix(.75, 1, 1 - reel.grade);
   if (!o.open && t >= OPEN) { o.open = 1; reveal(); }
-  if (t >= END) intro = null;
-  return o.open ? lerpShot(s, film, smooth(over(t, OPEN, END))) : s; // hand over to the scroll while still gliding
+  if (t >= END) { intro = null; scene.environmentIntensity = 1; strike(); }
+  return o.open ? lerpShot(s, next, smooth(over(t, OPEN, END))) : s; // hand over to the scroll while still gliding
 }
 
 async function start() {
@@ -243,7 +270,7 @@ async function start() {
   { const d = studioMap.image.data, top = THREE.DataUtils.toHalfFloat(60); for (let i = 0; i < d.length; i++) d[i] = d[i] & 0x8000 ? 0 : Math.min(d[i], top); } // tame the bare bulb, it only makes sparkles
   load = .4;
   studio(true); studio(); key.position.set(-6, 12, 9); scene.add(key, key.target);
-  const [high, low] = await geometries(); load = .7;
+  const [high, low] = await geometries(); await ready(); lookW.write(['look', 'through']); load = .7;
   hero = new Glasses(high, true); rig.add(hero);
   hero.traverse(o => { if (o.isMesh && !hero.lenses.includes(o)) o.layers.enable(3); }); [tilt, floorY] = hero.stance(); ground = new Contact(floorY); rig.add(ground);
   hero.dye(plain ? COLORS[cur] : NIGHT, true);
@@ -280,8 +307,6 @@ function paint() {
   const c = COLORS[cur];
   $$('.picker button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.c === cur));
   $$('.cname').forEach(e => e.textContent = c.name);
-  const big = $('#bigname'); big.innerHTML = `<span>${c.name}</span>`; words = true; big.style.setProperty('--n', c.name.length);
-  if (!calm.matches) big.firstChild.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 500, easing: 'ease-out' });
 }
 
 /* ---------- loop ---------- */
@@ -344,15 +369,6 @@ function frame(now) {
     e.style.visibility = o > .01 ? 'visible' : 'hidden'; e.style.opacity = o; e.inert = o < .5;
     e.style.setProperty('--q', calm.matches ? 0 : q.toFixed(4));
   });
-  const word = (el, at) => {
-    const q = p - at, o = (1 - smooth(clamp((Math.abs(q) - .22) / .3))) * (1 - clamp(shopT * 2.5));
-    el.style.opacity = o; el.style.visibility = o > .01 ? 'visible' : 'hidden';
-    if (o > .01) { el.style.transform = `translate(-50%,-50%) scale(${(1 + q * .35).toFixed(3)})`; }
-  };
-  word($('#through'), 4);
-  // the colour's name stays behind the glasses, stepping aside only for the scenes that fill the background themselves
-  const quiet = Math.max(1 - smooth(clamp((Math.abs(p - 4) - .45) / .3)), smooth(clamp(s.all * 4)), smooth(clamp(s.ex * 3))) * (1 - shopT);
-  $('#bigname').style.opacity = 1 - quiet; $('#bigname').style.setProperty('--s', smooth(shopT));
   $('#dock').style.opacity = 1 - clamp(shopT * 3); $('#dock').inert = shop;
   $('#panel').style.setProperty('--k', smooth(clamp(shopT * 1.6 - .6))); 
 
@@ -363,7 +379,7 @@ function frame(now) {
     const v = f().project(cam); labels[j].style.transform = `translate(${((v.x + 1) / 2 * W).toFixed(1)}px,${((1 - v.y) / 2 * H).toFixed(1)}px)`;
   });
   labels.forEach(e => { e.style.opacity = lo; e.style.visibility = lo ? 'visible' : 'hidden'; });
-  present(mixed(rgb.bg, rgb.pale).clone(), s.b > .5 ? rgb.dark : rgb.ink);
+  present(s, mixed(rgb.bg, rgb.pale).clone(), s.b > .5 ? rgb.dark : rgb.ink, dt);
 }
 const at = (o, x, y, z) => o.localToWorld(new THREE.Vector3(x, y, z));
 const PARTS = [
@@ -414,13 +430,18 @@ function route() {
 }
 addEventListener('hashchange', route);
 function wearIt() {
-  hero.pose(0, 0); hero.position.y = 0; hero.rotation.x = 0; ground.visible = false; rig.rotation.set(0, 0, 0); sun.visible = false; chorus.forEach(g => g.visible = false);
+  hero.pose(0, 0); hero.position.y = 0; hero.rotation.x = 0; ground.visible = false; rig.rotation.set(0, 0, 0); sun.visible = false; chorus.forEach(g => g.visible = false); nameW.visible = lookW.visible = false; glass.u_ref.value = 0;
   tryon.open(); document.body.classList.add('trying');
 }
 $('#try').onclick = () => { if (!hero) return; location.hash = '#tryon'; wearIt(); tryon.camera(); };
 history.scrollRestoration = 'manual';
+{ // a trace of grain, so the soft light on the paper never shows rings
+  const c = Object.assign(document.createElement('canvas'), { width: 192, height: 192 }), x = c.getContext('2d'), d = x.createImageData(192, 192);
+  for (let i = 0; i < d.data.length; i += 4) { const n = Math.random() + Math.random() - 1; d.data[i] = d.data[i + 1] = d.data[i + 2] = n > 0 ? 255 : 0; d.data[i + 3] = Math.abs(n) * 9; }
+  x.putImageData(d, 0, 0); document.documentElement.style.setProperty('--grain', `url(${c.toDataURL()}) 0 0/96px`);
+}
 
-setQty(1); paint(); route(); document.fonts?.ready.then(() => { words = true; });
+setQty(1); paint(); route();
 if (renderer) {
   if (!plain) { rgb.bg.set(NIGHT.bg); rgb.ink.set('#fff'); }
   document.documentElement.style.setProperty('--bg', (shop ? rgb.pale : rgb.bg).getStyle());

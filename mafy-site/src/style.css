@@ -14,10 +14,10 @@ nav a{line-height:44px;opacity:.72}nav a[aria-current]{opacity:1;font-weight:700
 
 #behind,#gl{position:fixed;inset:0;width:100%;height:100%;height:100lvh}
 /* the light on the paper behind: brighter above the glasses, falling off to the corners */
-#paper{position:fixed;inset:0;height:100lvh;background:radial-gradient(75% 60% at 46% 34%,#ffffff2e,#fff0 70%),radial-gradient(120% 100% at 50% 38%,#0000 55%,#00000024);transition:opacity 1.6s ease;pointer-events:none}.trying #paper,.intro #paper{opacity:0}
+#paper{position:fixed;inset:0;height:100lvh;background:radial-gradient(75% 60% at 46% 34%,#ffffff2e,#fff0 70%),radial-gradient(120% 100% at 50% 38%,#0000 55%,#00000024);transition:opacity 1.6s ease;pointer-events:none}#paper::after{content:"";position:absolute;inset:0;background:var(--grain)}.trying #paper,.intro #paper{opacity:0}
 #gl{opacity:0;transition:opacity .9s ease}.ready #gl{opacity:1}
 #intro{position:fixed;inset:0;width:100%;height:100%;height:100lvh;pointer-events:none;transition:opacity 1.1s ease .2s}
-#intro path{fill:none;stroke:var(--ink);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+#intro path{fill:none;stroke:var(--ink);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .ready #intro,.flat #intro{opacity:0}
 .intro{overflow:hidden}
 .intro #behind,.intro header,.intro #film,.intro #dock,.intro #panel{visibility:hidden}.intro .chapter{visibility:hidden!important}
@@ -27,10 +27,6 @@ nav a{line-height:44px;opacity:.72}nav a[aria-current]{opacity:1;font-weight:700
 @keyframes show{from{opacity:0}}@keyframes rise{from{opacity:0;translate:0 var(--rise,28px)}}
 .shopping #gl{touch-action:none}
 #behind{overflow:hidden}
-#splash{position:fixed;inset:0;height:100lvh;overflow:hidden}#slide{position:absolute;inset:0;transform:translateX(100%)}
-#behind b{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-weight:800;line-height:.78;letter-spacing:-.055em;text-align:center;white-space:nowrap;font-variation-settings:"wdth" 125}
-#through{font-size:min(18vw,34vh);visibility:hidden}
-#behind #bigname{opacity:0;--s:0;left:calc(50% - 17%*var(--s));top:calc(17% + 10%*var(--s));font-size:min(calc(92vw/var(--n)),40vh);color:color-mix(in srgb,var(--ink) 16%,var(--bg))}
 #nogl{display:none;position:fixed;inset:45% 16px auto;text-align:center}.flat #nogl{display:block}
 
 .chapter{position:fixed;left:clamp(20px,6vw,96px);bottom:clamp(120px,20vh,190px);width:min(400px,calc(100vw - 40px));visibility:hidden;pointer-events:none;
@@ -107,7 +103,6 @@ nav a{line-height:44px;opacity:.72}nav a[aria-current]{opacity:1;font-weight:700
 @media (max-width:480px){#dock .picker svg,#arbar .picker svg{width:27px}}
 @media (max-aspect-ratio:1/1){
   .chapter:not(.hero,.mid){bottom:96px}
-  #behind #bigname{left:50%;top:26%;font-size:min(calc(140vw/var(--n)),30vh)}
   #panel{top:auto;bottom:max(12px,env(safe-area-inset-bottom));left:16px;right:16px;width:auto;margin:0;transform:translateY(calc((1 - var(--k))*60px));max-height:62dvh}
   .head{display:flex;justify-content:space-between;align-items:baseline;gap:16px}
   .head h2{font-size:28px}#price{margin:0;font-size:16px;white-space:nowrap}

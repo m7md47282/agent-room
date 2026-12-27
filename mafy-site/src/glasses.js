@@ -51,7 +51,7 @@ function coreGeometry(side) { // the steel wire inside each arm, seen through cl
 }
 
 // While `on` is 1 the colour change follows a vertical edge crossing the screen (in pixels) instead.
-export const sweep = { on: { value: 0 }, x: { value: 0 } };
+export const sweep = { on: { value: 0 }, x: { value: 0 }, soft: { value: 1 }, slant: { value: 0 } };
 export const cast = { value: new THREE.Color(1, 1, 1) }; // colour of the light in the room, used by the try-on
 import { glass, GLASS_HEAD, GLASS_LAST } from './glass.js';
 export const fade = { value: 0 }; // 1 in the try-on: the arms melt into the hair behind the ears
@@ -62,12 +62,12 @@ function dyed(opts, lens) {
   const col = () => ({ value: new THREE.Color() }), u = { a: col(), b: col(), a2: col(), b2: col(), oa: { value: 1 }, ob: { value: 1 }, p: { value: 1 } };
   const m = new THREE.MeshPhysicalMaterial({ transparent: true, side: lens ? THREE.DoubleSide : THREE.FrontSide, ...opts });
   m.onBeforeCompile = s => {
-    for (const k in u) s.uniforms['u_' + k] = u[k]; s.uniforms.u_on = sweep.on; s.uniforms.u_x = sweep.x; s.uniforms.u_win = windowLight; s.uniforms.u_cast = cast; s.uniforms.u_fade = fade;
+    for (const k in u) s.uniforms['u_' + k] = u[k]; s.uniforms.u_on = sweep.on; s.uniforms.u_x = sweep.x; s.uniforms.u_soft = sweep.soft; s.uniforms.u_slant = sweep.slant; s.uniforms.u_win = windowLight; s.uniforms.u_cast = cast; s.uniforms.u_fade = fade;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aD; attribute vec2 aB; varying float vD; varying vec2 vB; varying vec3 vO;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvD=aD; vB=aB; vO=position;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
       varying float vD; varying vec2 vB; varying vec3 vO;
-      uniform vec3 u_a,u_b,u_a2,u_b2; uniform vec3 u_cast; uniform float u_fade; uniform float u_win,u_oa,u_ob,u_p,u_on,u_x;
+      uniform vec3 u_a,u_b,u_a2,u_b2; uniform vec3 u_cast; uniform float u_fade,u_soft,u_slant; uniform float u_win,u_oa,u_ob,u_p,u_on,u_x;
       float h3(vec3 p){p=fract(p*.3183+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
       float n3(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
         return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),
@@ -75,7 +75,7 @@ function dyed(opts, lens) {
       .replace('#include <color_fragment>', `
         float n1=n3(vO*1.25+3.), nn=n1*.62+n3(vO*2.9)*.27+n3(vO*7.)*.11;
         float e=smoothstep(0.,1.1,u_p*24.-vD-nn*1.4);
-        if(u_on>.5) e=smoothstep(u_x-1.,u_x+1.,gl_FragCoord.x);
+        if(u_on>.5) e=smoothstep(u_x-u_soft,u_x+u_soft,gl_FragCoord.x+gl_FragCoord.y*u_slant);
         float sp=smoothstep(.36,.58,nn)*(.82+.18*n3(vO*5.));
         diffuseColor.rgb=mix(mix(u_a,u_a2,sp),mix(u_b,u_b2,sp),e);
         diffuseColor.a=mix(u_oa,u_ob,e);
@@ -86,11 +86,13 @@ function dyed(opts, lens) {
         { vec3 wr=inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix); float wx=wr.x/max(.2,wr.z)+wr.y*.55;
           float w=smoothstep(.02,.1,wx)*smoothstep(.62,.5,wx)*(1.-.8*smoothstep(.27,.285,wx)*smoothstep(.325,.31,wx))*smoothstep(.1,.5,wr.z)*smoothstep(-.6,.25,wr.y);
           reflectedLight.indirectSpecular+=u_win*w*vec3(1.,.99,.97)*.1*vB.x; }` : `
-        float ao=vB.x, nv=saturate(dot(normal,normalize(vViewPosition))), so=saturate(pow(nv+ao,2.)-1.+ao);
+        float ao=vB.x, nv=saturate(min(dot(normal,normalize(vViewPosition)),dot(clearcoatNormal,normalize(vViewPosition)))), so=saturate(pow(nv+ao,2.)-1.+ao);
+        so*=smoothstep(-.04,.28,nv); // the last sliver before the outline is thinner than a pixel: a full mirror there only sparkles
         // the lamp is close, so its light fades across the frame
         float fall=clamp(.84+.75*vViewPosition.x/vViewPosition.z+.035*vO.y,.55,1.08); reflectedLight.directDiffuse*=fall; reflectedLight.indirectDiffuse*=fall;
         reflectedLight.indirectDiffuse*=ao*ao*.6+ao*.4;
-        clearcoatSpecularIndirect*=so; clearcoatSpecularDirect*=.4+.6*so;
+        clearcoatSpecularIndirect*=so;
+        { float L=dot(clearcoatSpecularIndirect,vec3(.333)), top=mix(9.,.8,smoothstep(.3,1.,u_win))*so; if(!(L<top)) clearcoatSpecularIndirect=vec3(top*step(0.,L)); } // slivers of the lamp itself, a pixel wide, only sparkle
         { vec3 wr=inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix); float wx=wr.x/max(.2,wr.z)+wr.y*.55;
           float w=smoothstep(.02,.1,wx)*smoothstep(.62,.5,wx)*(1.-.8*smoothstep(.27,.285,wx)*smoothstep(.325,.31,wx))*smoothstep(.1,.5,wr.z)*smoothstep(-.6,.25,wr.y);
           clearcoatSpecularIndirect+=u_win*w*vec3(1.,.99,.97)*.17*so; }
@@ -104,10 +106,10 @@ function dyed(opts, lens) {
       // highlights stay solid even where the material is see-through
       .replace('#include <opaque_fragment>', lens ? `
         // clear glass: almost nothing, plus a reflection laid over it, cooled by the anti-glare coating
-        { vec3 sp=totalSpecular*vec3(.8,1.,.9); float L=max(max(sp.r,sp.g),max(sp.b,1e-4)), veil=min(.85,pow(L,.62)*.8), a=1.-(1.-diffuseColor.a)*(1.-veil);
+        { vec3 sp=min(totalSpecular,vec3(6.))*vec3(.8,1.,.9)*smoothstep(.02,.2,abs(dot(normal,normalize(vViewPosition)))); float L=max(max(sp.r,sp.g),max(sp.b,1e-4)), veil=min(.85,pow(L,.62)*.8), a=1.-(1.-diffuseColor.a)*(1.-veil);
           outgoingLight=mix(totalDiffuse,sp/L*min(1.,.55+L),veil/max(a,1e-3))*u_cast; diffuseColor.a=a; }
         #include <opaque_fragment>` : `diffuseColor.a=clamp(diffuseColor.a+dot(clearcoatSpecularDirect+clearcoatSpecularIndirect,vec3(.33))*.9,0.,1.);
-        outgoingLight*=u_cast; diffuseColor.a*=1.-u_fade*smoothstep(-6.5,-9.5,vO.z);
+        outgoingLight=min(outgoingLight,vec3(3.))*u_cast; diffuseColor.a*=1.-u_fade*smoothstep(-6.5,-9.5,vO.z);
         #include <opaque_fragment>`);
   };
   if (!lens) { const base = m.onBeforeCompile; m.onBeforeCompile = s => { base(s);
