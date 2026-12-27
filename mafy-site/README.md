@@ -13,3 +13,8 @@ A 3D showcase and a one-product shop for mafy glasses. Upload everything in `dis
 - `src/index.html`: the text. `src/main.js`: the camera shots, in `SHOTS`.
 
 Rebuild with `npm install && npm run build`.
+
+## The glasses
+
+`src/shape.js` holds the outline. `npm run sculpt` turns it into `src/model.bin.js` with exact surfaces and baked shading; run it after changing the shape, then `npm run build`.
+Studio lighting is a photographed studio from `vendor/studio` (public domain).

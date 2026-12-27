@@ -2,7 +2,16 @@
   "name": "mafy-site",
   "private": true,
   "type": "module",
-  "scripts": { "build": "node build.mjs" },
-  "dependencies": { "@fontsource-variable/mona-sans": "*", "three": "0.180.0" },
-  "devDependencies": { "esbuild": "^0.25.0" }
+  "scripts": {
+    "sculpt": "node sculpt.mjs", "build": "node build.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/mona-sans": "*",
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "meshoptimizer": "^1.3.0",
+    "three-mesh-bvh": "^0.10.1"
+  }
 }

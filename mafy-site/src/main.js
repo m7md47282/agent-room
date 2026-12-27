@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { BRAND, COLORS } from './config.js';
 import * as tryon from './tryon.js';
-import { Glasses, geometries, outline, sunPatch, sweep } from './glasses.js';
+import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js';
+import studioFile from '../vendor/studio/studio.exr.js';
+import { Contact, Glasses, geometries, outline, sunPatch, sweep, windowLight } from './glasses.js';
 
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), mix = (a, b, t) => a + (b - a) * t;
@@ -12,9 +14,9 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');
    az/el: orbit in degrees. w: how many centimetres fit across the view. x,y,z: what it looks at.
    tw: the same on tall screens. ox/oy: shift of the picture on wide / tall screens (share of the screen). fold, ex(plode): pose.
    b: 0 = full-colour page, 1 = pale page. all: the twelve pairs. sun: light on the floor. */
-const base = { az: 0, el: 0, w: 20, tw: 20, x: 0, y: 0, z: 0, roll: 0, ox: 0, oy: 0, fold: 0, ex: 0, b: 0, all: 0, sun: 0 };
+const base = { az: 0, el: 0, w: 20, tw: 20, x: 0, y: 0, z: 0, roll: 0, ox: 0, oy: 0, fold: 0, ex: 0, b: 0, all: 0, sun: 0, floor: 0 };
 const SHOTS = [
-  { az: -16, el: 7, w: 20, tw: 18.5, z: -2, y: -1.9, oy: .02 },
+  { az: -20, el: 10, w: 20.5, tw: 21.5, ox: 0, z: -2, y: -1.9, floor: 1, oy: .02 },
   { az: 38, el: 22, w: 8.6, x: 4.2, y: .5, z: -.6, roll: -9, ox: .33, oy: .13 },
   { az: 82, el: 4, w: 14, x: 6, y: .3, z: -4.2, ox: .2, oy: .12, b: 1 },
   { az: 50, el: 17, w: 31, tw: 24, z: -2.6, ex: 1, ox: .17, oy: .1, b: 1 },
@@ -23,12 +25,12 @@ const SHOTS = [
   { az: -27, el: 27, w: 23, y: -1.6, z: 3, ox: .13, oy: .13, sun: 1 },
 ].map(s => ({ ...base, tw: s.w, ...s }));
 const VIEWS = {
-  front: { az: -24, el: 9, w: 30, tw: 19.5, z: -2.5 },
+  front: { az: -24, el: 9, w: 30, tw: 23, z: -2.5 },
   side: { az: 84, el: 4, w: 36, tw: 20.5, z: -7.4 },
   folded: { az: -18, el: 16, w: 27, tw: 18.5, fold: 1 },
   sun: { az: -24, el: 28, w: 35, tw: 25, y: -1.4, z: 3, sun: 1 },
 };
-for (const k in VIEWS) VIEWS[k] = { ...base, b: 1, ox: -.17, oy: .19, ...VIEWS[k] };
+for (const k in VIEWS) VIEWS[k] = { ...base, b: 1, floor: 1, ox: -.17, oy: .19, ...VIEWS[k] };
 const lerpShot = (a, b, t) => { const o = {}; for (const k in base) o[k] = mix(a[k], b[k], t); return o; };
 
 /* ---------- state ---------- */
@@ -52,29 +54,45 @@ try { renderer = new THREE.WebGLRenderer({ canvas: $('#gl'), antialias: true, al
 catch { document.body.classList.add('flat', 'live'); document.body.classList.remove('intro'); }
 
 const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(26, 1, .1, 400), rig = new THREE.Group();
-let hero, chorus = [], sun, W = 1, H = 1, dpr = Math.min(devicePixelRatio, 2);
+let ground, tilt = 0, floorY = 0, hero, chorus = [], sun, W = 1, H = 1, dpr = Math.min(devicePixelRatio, 2);
 scene.add(rig);
 
-let room, night;
-const key = new THREE.DirectionalLight('#fff', 1.6);
-function studio(dark) { // softboxes that give the acetate its long highlights
+let room, night, studioMap;
+const key = new THREE.DirectionalLight('#fff6ec', 1.5);
+key.castShadow = true; key.shadow.mapSize.set(2048, 2048); key.shadow.radius = 7; key.shadow.blurSamples = 16; key.shadow.bias = -.0006; key.shadow.normalBias = .03;
+Object.assign(key.shadow.camera, { left: -11, right: 11, top: 11, bottom: -11, near: 1, far: 50 });
+// A real photographed studio lights the glasses, with the page colour bouncing up from the floor.
+// `dark` is the intro: only thin strips of light in a black room.
+function studio(dark) {
   const s = new THREE.Scene(), box = (c, i, w, h, pos) => {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(i), side: THREE.DoubleSide }));
     m.position.set(...pos); m.lookAt(0, 0, 0); s.add(m);
   };
-  if (dark) { box('#fff', 22, 1.1, 26, [-15, 2, 9]); box('#fff', 20, 1, 26, [14, 3, -10]); box('#fff', 14, .8, 24, [6, -2, 17]); box('#fff', 12, .8, 24, [-8, 0, -16]);
-    box('#fff', 14, 22, 1.2, [0, 14, -9]); box('#fff', 9, 20, 1, [0, -13, 9]);
-    s.add(new THREE.Mesh(new THREE.SphereGeometry(40, 32, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color(.03, .032, .04), side: THREE.BackSide }))); }
-  else {
-  s.add(new THREE.Mesh(new THREE.SphereGeometry(40, 32, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color(COLORS[cur].pale).lerp(new THREE.Color('#fff'), .35).multiplyScalar(.5), side: THREE.BackSide })));
-  box('#fff', 7, 16, 5, [0, 17, 6]); box('#fff', 5, 3, 18, [-17, 4, 9]); box('#fff', 3.4, 5, 14, [18, 3, 3]);
-  box('#fff', 3, 12, 3, [3, 8, -18]); box('#fff', 2.2, 2, 12, [9, 1, 17]); box('#000', 1, 26, 12, [0, -16, 4]);
+  const ball = o => { const m = new THREE.Mesh(new THREE.SphereGeometry(40, 48, 24), new THREE.MeshBasicMaterial({ side: THREE.BackSide, ...o })); s.add(m); return m; };
+  if (dark) {
+    box('#fff', 22, 1.1, 26, [-15, 2, 9]); box('#fff', 20, 1, 26, [14, 3, -10]); box('#fff', 14, .8, 24, [6, -2, 17]); box('#fff', 12, .8, 24, [-8, 0, -16]);
+    box('#fff', 14, 22, 1.2, [0, 14, -9]); box('#fff', 9, 20, 1, [0, -13, 9]); ball({ color: new THREE.Color(.03, .032, .04) });
+  } else {
+    ball({ map: studioMap, color: new THREE.Color(1, 1, 1).multiplyScalar(LIGHT.level) }).rotation.y = LIGHT.turn;
+    // the paper sweep behind and around, brightest at the horizon, and one large softbox overhead
+    const tint = new THREE.Color(COLORS[cur].pale).lerp(new THREE.Color('#fff'), .45);
+    const sky = new THREE.Mesh(new THREE.SphereGeometry(38, 48, 32), new THREE.ShaderMaterial({ side: THREE.BackSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { c: { value: tint } },
+      vertexShader: 'varying vec3 p;void main(){p=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+      fragmentShader: 'varying vec3 p;uniform vec3 c;void main(){float back=smoothstep(.75,-.6,p.z);gl_FragColor=vec4(c*(.16+.62*back*smoothstep(-.5,.1,p.y))+vec3(.12)*smoothstep(-.1,.9,p.y),1.);}' }));
+    s.add(sky);
+    const soft = new THREE.Mesh(new THREE.PlaneGeometry(26, 15), new THREE.ShaderMaterial({ side: THREE.DoubleSide, transparent: true, vertexShader: 'varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+      fragmentShader: 'varying vec2 v;void main(){vec2 q=smoothstep(vec2(0.),vec2(.12,.2),v)*smoothstep(vec2(0.),vec2(.12,.2),1.-v);float a=q.x*q.y;gl_FragColor=vec4(vec3(1.,.985,.96)*(3.+4.*v.y),a);}' }));
+    soft.position.set(-2, 19, 5); soft.lookAt(0, 0, 0); s.add(soft);
+    const fl = new THREE.Mesh(new THREE.CircleGeometry(39, 48).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ transparent: true, uniforms: { c: { value: new THREE.Color(COLORS[cur].pale).lerp(new THREE.Color(COLORS[cur].bg), .5).multiplyScalar(.5) } },
+      vertexShader: 'varying vec3 p;void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying vec3 p;uniform vec3 c;void main(){float r=length(p.xz);gl_FragColor=vec4(c*(.35+.65*smoothstep(2.,16.,r)),smoothstep(38.,20.,r));}' }));
+    fl.position.y = -7; s.add(fl);
   }
-  const g = new THREE.PMREMGenerator(renderer), t = g.fromScene(s, .012); g.dispose();
+  const g = new THREE.PMREMGenerator(renderer), t = g.fromScene(s, 0, .1, 100, { size: 512 }); g.dispose();
   s.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); });
   if (dark) return night = t;
   room?.dispose(); room = t; scene.environment = t.texture;
 }
+const LIGHT = { level: .62, turn: 1.05 }; // turn: the photographed lamps stand left and right, never in front
 
 const PITCH = { x: 20, y: 9.6 };
 let cols = 4;
@@ -139,7 +157,7 @@ const HITS = [ // [time, camera]. Hits stay over a third of a second apart: fast
   [5.1, { az: 0, el: 0, w: 42, tw: 31, z: -2 }],
 ].map(([t, c]) => [t, { ...base, ...c }]);
 const BLACKOUT = 5.55, BLAST = 6.3, END = 7.8, AFAR = { ...base, az: 38, el: -22, w: 50, tw: 36, z: -2, roll: 10 };
-function light(on) { scene.environment = (on ? room : night).texture; key.intensity = on ? 1.6 : 0; }
+function light(on) { scene.environment = (on ? room : night).texture; key.intensity = on ? .95 : 0; windowLight.value = on ? 1 : .35; }
 // A full-height panel of colour slides in from the right; the glasses change exactly where its edge crosses them.
 let panel = null;
 function slideIn(c, sec, after) {
@@ -180,11 +198,15 @@ function play(dt) {
 
 async function start() {
   renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 1;
-  studio(true); studio(); key.position.set(-6, 12, 9); scene.add(key);
-  hero = new Glasses(await geometries(false, v => load = v * .6), true); rig.add(hero);
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  studioMap = await new EXRLoader().loadAsync(studioFile); studioMap.mapping = THREE.EquirectangularReflectionMapping;
+  { const d = studioMap.image.data, top = THREE.DataUtils.toHalfFloat(60); for (let i = 0; i < d.length; i++) d[i] = d[i] & 0x8000 ? 0 : Math.min(d[i], top); } // tame the bare bulb, it only makes sparkles load = .4;
+  studio(true); studio(); key.position.set(-6, 12, 9); scene.add(key, key.target);
+  const [high, low] = await geometries(); load = .7;
+  hero = new Glasses(high, true); rig.add(hero);
+  [tilt, floorY] = hero.stance(); ground = new Contact(floorY); rig.add(ground);
   hero.dye(plain ? COLORS[cur] : NIGHT, true);
   sun = sunPatch(); rig.add(sun);
-  const low = await geometries(true, v => load = .6 + v * .25);
   chorus = COLORS.map((c, i) => {
     const g = new Glasses(low); g.dye(c, true); g.visible = false;
     const hit = new THREE.Mesh(new THREE.BoxGeometry(15, 7, 3), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, transparent: true, opacity: 0 }));
@@ -254,7 +276,10 @@ function frame(now) {
   hero.tick(dt); hero.pose(s.fold, s.ex);
   settle = intro ? 0 : settle + (1 - settle) * ease(1.5);
   rig.rotation.set(pitch * smooth(shopT), wave(cx, cy) + yaw * smooth(shopT), 0);
-  hero.position.y = Math.sin(t * 1.1) * .12 * idle * (1 - a) * settle;
+  hero.position.y = Math.sin(t * 1.1) * .08 * idle * (1 - a) * settle * (1 - s.floor);
+  hero.rotation.x = tilt * s.floor * (1 - s.fold);
+  ground.k.value = s.floor * s.floor * (1 - s.sun) * clamp(1 - Math.abs(pitch) * 3); ground.visible = ground.k.value > .01;
+  if (ground.visible) ground.draw(renderer, scene, rig, s.fold.toFixed(2) + hero.rotation.x.toFixed(3) + s.ex.toFixed(2));
   sun.visible = s.sun > .01; sun.material.uniforms.k.value = smooth(clamp(s.sun * 1.6 - .6));
   sun.material.uniforms.lens.value.lerp(tmp.set(COLORS[cur].frame), ease(4));
 
@@ -340,7 +365,7 @@ function route() {
 }
 addEventListener('hashchange', route);
 function wearIt() {
-  hero.pose(0, 0); hero.position.y = 0; rig.rotation.set(0, 0, 0); sun.visible = false; chorus.forEach(g => g.visible = false);
+  hero.pose(0, 0); hero.position.y = 0; hero.rotation.x = 0; ground.visible = false; rig.rotation.set(0, 0, 0); sun.visible = false; chorus.forEach(g => g.visible = false);
   tryon.open(); document.body.classList.add('trying');
 }
 $('#try').onclick = () => { if (!hero) return; location.hash = '#tryon'; wearIt(); tryon.camera(); };

@@ -1,146 +1,11 @@
-// The glasses, sculpted in code (units are centimetres). The front is a signed-distance
-// solid meshed with surface nets, so the bridge and nose pads melt into the rims.
+// The glasses. The shape comes ready-made from sculpt.mjs; this file gives it acetate, lenses, metal and light.
 import * as THREE from 'three';
+import { MeshoptDecoder } from 'meshoptimizer/decoder';
+import { CX, LEN, HINGE as H, bend, eyeShape, field, path } from './shape.js';
+import model from './model.bin.js';
 
-const CX = 3.5, bend = x => -x * x / 45;
-const HINGE = new THREE.Vector3(6.88, 1.28, bend(6.88) - .24);
-const LEN = 14.2;
-const smin = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k / 4; };
-const seg = (x, y, ax, ay, bx, by) => {
-  const dx = bx - ax, dy = by - ay, t = Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)));
-  return Math.hypot(x - ax - t * dx, y - ay - t * dy);
-};
+const HINGE = new THREE.Vector3(...H), EYE = eyeShape(160), flat = field(EYE);
 
-// Lens opening: a soft squircle, lifted slightly at the temples.
-const EYE = Array.from({ length: 160 }, (_, i) => {
-  const t = i / 160 * Math.PI * 2, c = Math.cos(t), s = Math.sin(t), e = 2 / 2.7;
-  const x = 2.5 * Math.sign(c) * Math.abs(c) ** e, y = 2.02 * Math.sign(s) * Math.abs(s) ** e;
-  return [CX + x + (y < 0 ? y * .07 * Math.sign(c) * Math.abs(c) : 0), y + .075 * x];
-});
-function eyeDist(x, y) {
-  let d = 1e9, inside = false;
-  for (let i = 0, j = EYE.length - 1; i < EYE.length; j = i++) {
-    const [ax, ay] = EYE[j], [bx, by] = EYE[i];
-    d = Math.min(d, seg(x, y, ax, ay, bx, by));
-    if ((ay > y) !== (by > y) && x < (bx - ax) * (y - ay) / (by - ay) + ax) inside = !inside;
-  }
-  return inside ? -d : d;
-}
-// Returns [distance to lens opening, distance to outer silhouette]
-function flat(x, y) {
-  x = Math.abs(x);
-  const e = eyeDist(x, y), a = Math.atan2(y, x - CX);
-  const rim = e - (.43 + .15 * Math.max(0, Math.sin(a)) + .1 * Math.max(0, Math.cos(a)));
-  let o = smin(rim, seg(x, y, 0, .62, 1, .5) - .33, .9);
-  o = smin(o, seg(x, y, 5.6, 1.2, 6.78, 1.28) - .4, 1.5);
-  return [e, o];
-}
-
-// Long work is cut into short slices so the intro keeps moving while the model is built.
-let since = 0;
-const breathe = async () => { if (performance.now() - since > 9) { await new Promise(r => setTimeout(r)); since = performance.now(); } };
-
-async function frontGeometry(h, step) {
-  const x0 = -7.5, y0 = -2.95, z0 = -.95;
-  const nx = Math.ceil(15 / h) + 1, ny = Math.ceil(5.9 / h) + 1, nz = Math.ceil(1.4 / h) + 1;
-  const F = new Float32Array(nx * ny * nz), id = (i, j, k) => i + nx * (j + ny * k);
-  for (let j = 0; j < ny; j++) { await breathe(); step(.6 * j / ny); for (let i = 0; i <= nx >> 1; i++) {
-    const x = x0 + i * h, y = y0 + j * h, [e, o] = flat(x, y), d2 = Math.max(o, -e), ax = Math.abs(x);
-    for (let k = 0; k < nz; k++) {
-      const z = z0 + k * h, r = .15, qx = d2 + r, qz = Math.abs(z) - .25 + r;
-      let d = Math.min(Math.max(qx, qz), 0) + Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) - r;
-      const px = (ax - .83 - (y + .8) * -.16) / .2, py = (y + .75) / .62, pz = (z + .3) / .42; // nose pad
-      d = smin(d, (Math.hypot(px, py, pz) - 1) * .22, .22);
-      F[id(i, j, k)] = d;
-    }
-  } }
-  // exact mirror; the grid is centred so i <-> nx-1-i (15/h is kept even below)
-  for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = (nx >> 1) + 1; i < nx; i++) F[id(i, j, k)] = F[id(nx - 1 - i, j, k)];
-
-  const vert = new Int32Array(nx * ny * nz).fill(-1), P = [], I = [];
-  const C = [[0,0,0],[1,0,0],[0,1,0],[1,1,0],[0,0,1],[1,0,1],[0,1,1],[1,1,1]];
-  const E = [[0,1],[2,3],[4,5],[6,7],[0,2],[1,3],[4,6],[5,7],[0,4],[1,5],[2,6],[3,7]];
-  for (let k = 0; k < nz - 1; k++) for (let j = 0; j < ny - 1; j++) { await breathe(); for (let i = 0; i < nx - 1; i++) {
-    const v = C.map(c => F[id(i + c[0], j + c[1], k + c[2])]);
-    let neg = 0; for (const q of v) if (q < 0) neg++;
-    if (!neg || neg === 8) continue;
-    let sx = 0, sy = 0, sz = 0, n = 0;
-    for (const [a, b] of E) if ((v[a] < 0) !== (v[b] < 0)) {
-      const t = v[a] / (v[a] - v[b]), A = C[a], B = C[b]; n++;
-      sx += A[0] + t * (B[0] - A[0]); sy += A[1] + t * (B[1] - A[1]); sz += A[2] + t * (B[2] - A[2]);
-    }
-    vert[id(i, j, k)] = P.length / 3;
-    P.push(x0 + (i + sx / n) * h, y0 + (j + sy / n) * h, z0 + (k + sz / n) * h);
-  } }
-  step(.8);
-  const quad = (a, b, c, d, f) => f ? I.push(a, b, c, a, c, d) : I.push(a, c, b, a, d, c);
-  for (let k = 1; k < nz - 1; k++, await breathe()) for (let j = 1; j < ny - 1; j++) for (let i = 1; i < nx - 1; i++) {
-    const s = F[id(i, j, k)] < 0, V = (a, b, c) => vert[id(i - a, j - b, k - c)];
-    if (s !== F[id(i + 1, j, k)] < 0) quad(V(0,1,1), V(0,0,1), V(0,0,0), V(0,1,0), s);
-    if (s !== F[id(i, j + 1, k)] < 0) quad(V(1,0,1), V(1,0,0), V(0,0,0), V(0,0,1), s);
-    if (s !== F[id(i, j, k + 1)] < 0) quad(V(1,1,0), V(0,1,0), V(0,0,0), V(1,0,0), s);
-  }
-  // Taubin smoothing removes the grid without shrinking the shape
-  const n = P.length / 3, sum = new Float32Array(n * 3), cnt = new Float32Array(n);
-  for (const f of [.5, -.53, .5, -.53, .5, -.53]) {
-    await breathe();
-    sum.fill(0); cnt.fill(0);
-    for (let t = 0; t < I.length; t += 3) for (let q = 0; q < 3; q++) {
-      const a = I[t + q], b = I[t + (q + 1) % 3]; cnt[a]++;
-      for (let m = 0; m < 3; m++) sum[a * 3 + m] += P[b * 3 + m];
-    }
-    for (let a = 0; a < n; a++) for (let m = 0; m < 3; m++) P[a * 3 + m] += f * (sum[a * 3 + m] / cnt[a] - P[a * 3 + m]);
-  }
-  const D = new Float32Array(n);
-  for (let a = 0; a < n; a++) { D[a] = Math.abs(P[a * 3]); P[a * 3 + 2] += bend(P[a * 3]); }
-  return geo(P, I, D);
-}
-function geo(P, I, D, U) {
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
-  g.setAttribute('aD', new THREE.Float32BufferAttribute(D, 1));
-  if (U) g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
-  g.setIndex(I); g.computeVertexNormals();
-  return g;
-}
-
-// Temple centre line, relative to its hinge
-const path = s => {
-  const d = Math.max(0, s - 9.2);
-  return [.12 * Math.sin(Math.min(1, s / 8) * Math.PI) - .75 * (s / LEN) ** 2, -d * d * .078, -s];
-};
-const half = s => .47 - .17 * THREE.MathUtils.smoothstep(s, 0, 7.5) + .1 * THREE.MathUtils.smoothstep(s, 9, 13.5);
-function templeGeometry(side, rows, cols) {
-  const P = [], I = [], D = [];
-  for (let r = 0; r <= rows; r++) {
-    // crowd the rows at both ends so the tips are round
-    const s = LEN * (.5 - .5 * Math.cos(r / rows * Math.PI)), p = path(s), q = path(s + .01);
-    const a = Math.atan2(q[1] - p[1], .01), tip = Math.sqrt(Math.max(0, 1 - Math.max(0, 1 - (LEN - s) / .42) ** 2));
-    const root = Math.min(1, .72 + Math.sqrt(Math.min(1, s / .1)) * .28) * (r ? 1 : 0), k = Math.min(tip, root);
-    for (let c = 0; c < cols; c++) {
-      const t = c / cols * Math.PI * 2, C = Math.cos(t), S = Math.sin(t), e = 2 / 3.2;
-      const u = .185 * k * Math.sign(C) * Math.abs(C) ** e, v = half(s) * k * Math.sign(S) * Math.abs(S) ** e;
-      P.push(side * (p[0] + u), p[1] + v * Math.cos(a), p[2] + v * Math.sin(a)); D.push(7 + s);
-    }
-  }
-  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-    const a = r * cols + c, b = r * cols + (c + 1) % cols, d = a + cols, e = b + cols;
-    side > 0 ? I.push(a, b, d, b, e, d) : I.push(a, d, b, b, d, e);
-  }
-  return geo(P, I, D);
-}
-function lensGeometry(side) {
-  const R = 18, n = EYE.length, P = [], U = [], I = [], D = [];
-  for (let r = 0; r <= R; r++) for (let i = 0; i < n; i++) {
-    const k = r / R * 1.035, x = CX + (EYE[i][0] - CX) * k, y = EYE[i][1] * k;
-    P.push(side * x, y, bend(x) + .1 * (1 - k * k)); U.push(x / 7, y / 4.4 + .5); D.push(x);
-  }
-  for (let r = 0; r < R; r++) for (let i = 0; i < n; i++) {
-    const a = r * n + i, b = r * n + (i + 1) % n, c = a + n, d = b + n;
-    side > 0 ? I.push(a, c, b, b, c, d) : I.push(a, b, c, b, d, c);
-  }
-  return geo(P, I, D, U);
-}
 // Outline of the right half, drawn by the intro: [silhouette from bridge top round to bridge bottom, lens edge]
 export function outline() {
   const cx = 3.4, cy = .6, out = [];
@@ -148,73 +13,135 @@ export function outline() {
     const t = Math.PI * (.999 - i / 200 * 1.998), dx = Math.cos(t), dy = Math.sin(t);
     let r = 1; while (r < 6 && flat(cx + dx * r, cy + dy * r)[1] < 0 && cx + dx * r > 0) r += .04;
     for (let lo = r - .04, k = 0; k < 8; k++) { const m = (lo + r) / 2; if (flat(cx + dx * m, cy + dy * m)[1] < 0) lo = m; else r = m; }
-    const x = cx + dx * r; if (x > .04) out.push([x, cy + dy * r, bend(x) + .2]);
+    const x = cx + dx * r; if (x > .04) out.push([x, cy + dy * r, bend(x) + .16]);
   }
-  out.unshift([0, out[0][1], .2]); out.push([0, out.at(-1)[1], .2]);
-  return [out, EYE.map(([x, y]) => [x, y, bend(x) + .2])];
+  out.unshift([0, out[0][1], .16]); out.push([0, out.at(-1)[1], .16]);
+  return [out, EYE.map(([x, y]) => [x, y, bend(x) + .16])];
+}
+
+function unpack({ n, i, v, t }, flip, depth) {
+  const raw = b => Uint8Array.from(atob(b), c => c.charCodeAt(0)), vb = new Uint8Array(n * 16), ib = new Uint8Array(i * 4);
+  MeshoptDecoder.decodeVertexBuffer(vb, n, 16, raw(v)); MeshoptDecoder.decodeIndexBuffer(ib, i, 4, raw(t));
+  const s = new Int16Array(vb.buffer), I = new Uint32Array(ib.buffer), P = new Float32Array(n * 3), N = new Float32Array(n * 3), D = new Float32Array(n), B = new Float32Array(n * 2), f = flip ? -1 : 1;
+  for (let k = 0; k < n; k++) {
+    for (let c = 0; c < 3; c++) { P[k * 3 + c] = s[k * 8 + c] / 32767 * 16 * (c ? 1 : f); N[k * 3 + c] = s[k * 8 + 3 + c] / 32767 * (c ? 1 : f); }
+    B[k * 2] = vb[k * 16 + 12] / 255; B[k * 2 + 1] = vb[k * 16 + 13] / 255; D[k] = depth ? depth - P[k * 3 + 2] : Math.abs(P[k * 3]);
+  }
+  if (flip) for (let k = 0; k < i; k += 3) [I[k], I[k + 1]] = [I[k + 1], I[k]];
+  return geo(P, I, D, B, N);
+}
+function geo(P, I, D, B, N) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('aD', new THREE.Float32BufferAttribute(D, 1)); g.setAttribute('aB', new THREE.Float32BufferAttribute(B, 2));
+  g.setIndex(I instanceof Uint32Array ? new THREE.BufferAttribute(I, 1) : I);
+  N ? g.setAttribute('normal', new THREE.BufferAttribute(N, 3)) : g.computeVertexNormals();
+  return g;
+}
+function lensGeometry(side) { // a slice of a sphere, like a real base-4 lens
+  const R = 28, n = EYE.length, P = [], B = [], I = [], D = [];
+  for (let r = 0; r <= R; r++) for (let i = 0; i < n; i++) {
+    const k = (r / R) ** .7 * 1.03, x = CX + (EYE[i][0] - CX) * k, y = EYE[i][1] * k;
+    P.push(side * x, y, bend(x) + .1 - y * y / 34); D.push(x); B.push(THREE.MathUtils.smoothstep(1.02 - k, 0, .055), 0);
+  }
+  for (let r = 0; r < R; r++) for (let i = 0; i < n; i++) {
+    const a = r * n + i, b = r * n + (i + 1) % n, c = a + n, d = b + n;
+    side > 0 ? I.push(a, c, b, b, c, d) : I.push(a, b, c, b, d, c);
+  }
+  return geo(P, I, D, B);
+}
+function coreGeometry(side) { // the steel wire inside each arm, seen through clear acetate
+  const P = [], I = [], n = 60;
+  for (let i = 0; i <= n; i++) { const s = .25 + i / n * 11.6, p = path(s), h = .07 - .03 * i / n; for (const [x, y] of [[.022, h], [-.022, h], [-.022, -h], [.022, -h]]) P.push(side * p[0] + x, p[1] + y, p[2]); }
+  for (let i = 0; i < n; i++) for (let c = 0; c < 4; c++) { const a = i * 4 + c, b = i * 4 + (c + 1) % 4; I.push(a, b, a + 4, b, b + 4, a + 4); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I); g.computeVertexNormals(); return g;
 }
 
 // While `on` is 1 the colour change follows a vertical edge crossing the screen (in pixels) instead.
 export const sweep = { on: { value: 0 }, x: { value: 0 } };
+export const windowLight = { value: 1 }; // a tall studio window, reflected by lenses and polish as you move round
 
 // Acetate / lens material whose colour floods outward from the bridge.
 function dyed(opts, lens) {
-  const u = { a: { value: new THREE.Color() }, b: { value: new THREE.Color() }, a2: { value: new THREE.Color() }, b2: { value: new THREE.Color() },
-    oa: { value: 1 }, ob: { value: 1 }, p: { value: 1 } };
-  const m = new THREE.MeshPhysicalMaterial({ transparent: true, side: THREE.DoubleSide, ...opts });
+  const col = () => ({ value: new THREE.Color() }), u = { a: col(), b: col(), a2: col(), b2: col(), oa: { value: 1 }, ob: { value: 1 }, p: { value: 1 } };
+  const m = new THREE.MeshPhysicalMaterial({ transparent: true, side: lens ? THREE.DoubleSide : THREE.FrontSide, ...opts });
   m.onBeforeCompile = s => {
-    for (const k in u) s.uniforms['u_' + k] = u[k]; s.uniforms.u_on = sweep.on; s.uniforms.u_x = sweep.x;
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aD; varying float vD; varying vec3 vO;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvD=aD; vO=position;');
+    for (const k in u) s.uniforms['u_' + k] = u[k]; s.uniforms.u_on = sweep.on; s.uniforms.u_x = sweep.x; s.uniforms.u_win = windowLight;
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aD; attribute vec2 aB; varying float vD; varying vec2 vB; varying vec3 vO;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvD=aD; vB=aB; vO=position;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      varying float vD; varying vec3 vO;
-      uniform vec3 u_a,u_b,u_a2,u_b2; uniform float u_oa,u_ob,u_p,u_on,u_x;
+      varying float vD; varying vec2 vB; varying vec3 vO;
+      uniform vec3 u_a,u_b,u_a2,u_b2; uniform float u_win,u_oa,u_ob,u_p,u_on,u_x;
       float h3(vec3 p){p=fract(p*.3183+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
       float n3(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
         return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),
           mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z);}`)
       .replace('#include <color_fragment>', `
-        float nn=n3(vO*1.5+3.)*.7+n3(vO*3.3)*.3;
+        float n1=n3(vO*1.25+3.), nn=n1*.62+n3(vO*2.9)*.27+n3(vO*7.)*.11;
         float e=smoothstep(0.,1.1,u_p*24.-vD-nn*1.4);
         if(u_on>.5) e=smoothstep(u_x-1.,u_x+1.,gl_FragCoord.x);
-        float sp=smoothstep(.44,.6,nn);
+        float sp=smoothstep(.36,.58,nn)*(.82+.18*n3(vO*5.));
         diffuseColor.rgb=mix(mix(u_a,u_a2,sp),mix(u_b,u_b2,sp),e);
         diffuseColor.a=mix(u_oa,u_ob,e);
-        ${lens ? 'diffuseColor.a*=mix(.62,1.,smoothstep(-1.9,1.6,vO.y));' : ''}`)
+        ${lens ? 'diffuseColor.a*=mix(.62,1.,smoothstep(-2.,1.6,vO.y)); diffuseColor.a=mix(.92,diffuseColor.a,vB.x);'
+          : 'diffuseColor.rgb*=.93+.14*n3(vO*vec3(.9,2.2,1.6)+9.);'}`)
+      .replace('#include <aomap_fragment>', lens ? `
+        reflectedLight.indirectDiffuse*=.3+.7*vB.x; reflectedLight.indirectSpecular*=.35+.65*vB.x;
+        { vec3 wr=inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix); float wx=wr.x/max(.2,wr.z)+wr.y*.55;
+          float w=smoothstep(.02,.1,wx)*smoothstep(.62,.5,wx)*(1.-.8*smoothstep(.27,.285,wx)*smoothstep(.325,.31,wx))*smoothstep(.1,.5,wr.z)*smoothstep(-.6,.25,wr.y);
+          reflectedLight.indirectSpecular+=u_win*w*vec3(1.,.99,.97)*.12*vB.x; }` : `
+        float ao=vB.x, nv=saturate(dot(normal,normalize(vViewPosition))), so=saturate(pow(nv+ao,2.)-1.+ao);
+        reflectedLight.indirectDiffuse*=ao*ao*.5+ao*.5;
+        clearcoatSpecularIndirect*=so; clearcoatSpecularDirect*=.4+.6*so;
+        { vec3 wr=inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix); float wx=wr.x/max(.2,wr.z)+wr.y*.55;
+          float w=smoothstep(.02,.1,wx)*smoothstep(.62,.5,wx)*(1.-.8*smoothstep(.27,.285,wx)*smoothstep(.325,.31,wx))*smoothstep(.1,.5,wr.z)*smoothstep(-.6,.25,wr.y);
+          clearcoatSpecularIndirect+=u_win*w*vec3(1.,.99,.97)*.07*so; }
+        // light that enters behind and comes out here, deeper in colour the more acetate it crosses
+        vec3 thru=pow(max(diffuseColor.rgb,vec3(.004)),vec3(.5+vB.y*1.5))*exp(-vB.y*1.6);
+        reflectedLight.indirectDiffuse+=getIBLIrradiance(-normal)*RECIPROCAL_PI*thru*(.3+.7*ao)*.4;
+        // clear acetate gathers its tint at the edges, like the rim of a glass
+        float clear=1.-diffuseColor.a, rim=pow(1.-nv,1.7);
+        reflectedLight.indirectDiffuse*=mix(vec3(1.),diffuseColor.rgb*diffuseColor.rgb*.42,rim*clear*1.3); reflectedLight.directDiffuse*=1.-rim*clear;
+        diffuseColor.a=mix(diffuseColor.a,max(diffuseColor.a,.78),rim);`)
       // highlights stay solid even where the material is see-through
-      .replace('#include <opaque_fragment>', `diffuseColor.a=clamp(diffuseColor.a+dot(totalSpecular,vec3(.33))*${lens ? '.8' : '1.2'},0.,1.);
+      .replace('#include <opaque_fragment>', `diffuseColor.a=clamp(diffuseColor.a+dot(${lens ? 'totalSpecular' : 'clearcoatSpecularDirect+clearcoatSpecularIndirect'},vec3(.33))*.9,0.,1.);
         #include <opaque_fragment>`);
   };
   m.customProgramCacheKey = () => lens ? 'lens' : 'frame';
   m.u = u; return m;
 }
 
-export async function geometries(low, step = () => {}) {
-  const h = low ? 15 / 130 : 15 / 270;
-  return { front: await frontGeometry(h, step), lens: [1, -1].map(lensGeometry), temple: [1, -1].map(s => templeGeometry(s, low ? 40 : 130, low ? 14 : 40)) };
+export async function geometries() {
+  await MeshoptDecoder.ready;
+  const lens = [1, -1].map(lensGeometry), set = (f, t) => ({ front: unpack(model[f]), temple: [0, 1].map(k => unpack(model[t], k, 7)), lens });
+  return [set('front', 'arm'), set('frontLow', 'armLow')];
 }
 
 export class Glasses extends THREE.Group {
   constructor(G, full) {
     super();
-    const frame = this.frame = dyed({ roughness: .2, clearcoat: 1, clearcoatRoughness: .03, envMapIntensity: 1 });
-    const lens = this.lens = dyed({ roughness: .04, metalness: 0, clearcoat: 1, clearcoatRoughness: .01, depthWrite: false, side: THREE.FrontSide }, true);
-    lens.side = THREE.DoubleSide; lens.forceSinglePass = true;
-    const metal = new THREE.MeshStandardMaterial({ color: '#e9e4da', metalness: 1, roughness: .22 });
+    // Polished acetate: colour comes from inside, shine from one clear polished surface.
+    const frame = this.frame = dyed({ roughness: .55, specularIntensity: 0, clearcoat: 1, clearcoatRoughness: .045 });
+    const lens = this.lens = dyed({ roughness: .015, ior: 1.6, depthWrite: false }, true);
+    lens.forceSinglePass = true;
     this.front = new THREE.Mesh(G.front, frame); this.add(this.front);
     this.lenses = G.lens.map(g => { const m = new THREE.Mesh(g, lens); m.renderOrder = 2; this.add(m); return m; });
-    this.hinges = []; 
+    this.hinges = [];
     this.temples = [1, -1].map((s, i) => {
       const t = new THREE.Group(); t.add(new THREE.Mesh(G.temple[i], frame));
-      if (full) {
-        const hg = new THREE.Group();
-        for (const y of [-.19, 0, .19]) { const c = new THREE.Mesh(new THREE.CylinderGeometry(.1, .1, .17, 24), metal); c.position.y = y; hg.add(c); }
-        const pl = new THREE.Mesh(new THREE.CapsuleGeometry(.13, .5, 6, 16), metal); pl.rotation.x = Math.PI / 2; pl.scale.x = .35; pl.position.set(s * .06, 0, -.35); hg.add(pl);
-        hg.position.set(s * (HINGE.x - .2), HINGE.y, HINGE.z + .02); this.add(hg); this.hinges.push(hg);
-      }
+      if (full) this.metalwork(t, s);
       this.add(t); return t;
     });
+    if (full) this.traverse(o => { if (o.isMesh && o.material !== lens) { o.castShadow = o.receiveShadow = true; o.layers.enable(1); } });
     this.pose(0, 0);
+  }
+  metalwork(arm, s) {
+    const steel = new THREE.MeshStandardMaterial({ color: '#cfcac2', metalness: 1, roughness: .24 }), hg = new THREE.Group();
+    const add = (g, x, y, z, rx = 0) => { const m = new THREE.Mesh(g, steel); m.position.set(x, y, z); m.rotation.x = rx; hg.add(m); return m; };
+    for (let k = 0; k < 5; k++) add(new THREE.CylinderGeometry(.075, .075, .085, 28), 0, (k - 2) * .093, 0);
+    add(new THREE.CylinderGeometry(.05, .05, .02, 20), 0, .243, 0); // screw head
+    for (const [k, z] of [[-1, -.32], [1, .1]]) add(new THREE.CapsuleGeometry(.11, k < 0 ? .38 : .08, 6, 20), s * .035, 0, z, Math.PI / 2).scale.x = .28; // leaves
+    hg.position.set(s * (HINGE.x - .24), HINGE.y, HINGE.z - .02); this.add(hg); this.hinges.push(hg);
+    const core = new THREE.Mesh(coreGeometry(s), steel); core.renderOrder = -1; arm.add(core);
   }
   pose(fold, ex) {
     this.front.position.z = ex * 1.2;
@@ -223,18 +150,53 @@ export class Glasses extends THREE.Group {
       const t = this.temples[i];
       t.position.set(s * (HINGE.x + ex * .5), HINGE.y, HINGE.z - fold * (i ? .5 : .12) - ex * 2.6);
       t.rotation.y = s * fold * (i ? 1.5 : 1.56);
-      if (this.hinges[i]) this.hinges[i].position.z = HINGE.z + .02 - ex * .9;
+      if (this.hinges[i]) this.hinges[i].position.z = HINGE.z - .02 - ex * .9;
     });
   }
   dye(c, instant) {
-    for (const [m, col, spot, op] of [[this.frame, c.frame, c.spots || c.frame, c.alpha ?? 1], [this.lens, c.lens, c.lens, .8]]) {
+    for (const [m, col, spot, op] of [[this.frame, c.frame, c.spots || c.frame, c.alpha ?? 1], [this.lens, c.lens, c.lens, c.tint ?? .7]]) {
       const u = m.u;
       if (u.p.value > .5) { u.a.value.copy(u.b.value); u.a2.value.copy(u.b2.value); u.oa.value = u.ob.value; }
-      u.b.value.set(col); u.b2.value.set(spot); if (m === this.lens) for (const q of [u.b, u.b2]) q.value.lerp(new THREE.Color(c.frame), .4); u.ob.value = op; u.p.value = instant ? 1 : 0;
+      u.b.value.set(col); u.b2.value.set(spot); u.ob.value = op; u.p.value = instant ? 1 : 0;
     }
   }
   set() { for (const m of [this.frame, this.lens]) m.u.p.value = 1; }
   tick(dt) { for (const m of [this.frame, this.lens]) m.u.p.value = Math.min(1, m.u.p.value + dt / 1.15); }
+  // How open glasses really stand: on the rims and the tips of the arms. Returns [tilt, height of the floor].
+  stance() {
+    const low = (g, t, o) => { const p = g.attributes.position, c = Math.cos(t), s = Math.sin(t); let m = 9; for (let i = 0; i < p.count; i += 2) m = Math.min(m, (p.getY(i) + o.y) * c - (p.getZ(i) + o.z) * s); return m; };
+    const F = this.front.geometry, T = this.temples[0].children[0].geometry, zero = new THREE.Vector3(); let a = -.25, b = 0;
+    for (let k = 0; k < 14; k++) { const t = (a + b) / 2; low(F, t, zero) < low(T, t, HINGE) ? b = t : a = t; }
+    return [(a + b) / 2, low(F, (a + b) / 2, zero)];
+  }
+}
+
+// Soft shadow where the glasses touch the floor: a height map seen from below, blurred twice (tight and wide).
+export class Contact extends THREE.Mesh {
+  constructor(floor) {
+    super(new THREE.PlaneGeometry(30, 34).rotateX(-Math.PI / 2).translate(0, 0, -5));
+    const rt = () => new THREE.WebGLRenderTarget(512, 512, { depthBuffer: true });
+    this.rt = [rt(), rt(), rt()]; this.renderOrder = -2; this.position.y = floor - .01;
+    this.cam = new THREE.OrthographicCamera(-15, 15, 17, -17, 0, 3.4); this.cam.position.set(0, floor - .02, -5); this.cam.rotation.x = Math.PI / 2; this.cam.layers.set(1);
+    this.depth = new THREE.ShaderMaterial({ side: THREE.DoubleSide, vertexShader: 'varying float d;void main(){vec4 p=modelViewMatrix*vec4(position,1.);d=-p.z;gl_Position=projectionMatrix*p;}',
+      fragmentShader: 'varying float d;void main(){float k=clamp(1.-d/3.4,0.,1.);gl_FragColor=vec4(pow(k,14.),pow(k,3.)*.75,0.,1.);}' });
+    this.blur = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { t: { value: null }, d: { value: new THREE.Vector2() } }, vertexShader: 'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}',
+      fragmentShader: 'varying vec2 v;uniform sampler2D t;uniform vec2 d;void main(){vec2 s=vec2(0.);float w=0.;for(int i=-12;i<=12;i++){float x=float(i)/12.,g=exp(-x*x*3.);w+=g;s+=g*vec2(texture2D(t,v+d*x*.012).r,texture2D(t,v+d*x*.055).g);}gl_FragColor=vec4(s/w,0.,1.);}' });
+    this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.blur); this.quad.frustumCulled = false; this.k = { value: 0 };
+    this.material = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { t: { value: this.rt[0].texture }, k: this.k },
+      vertexShader: 'varying vec2 v;void main(){v=vec2(position.x/30.+.5,(position.z+5.)/34.+.5);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+      fragmentShader: 'varying vec2 v;uniform sampler2D t;uniform float k;void main(){vec2 s=texture2D(t,v).rg;float e=smoothstep(0.,.08,v.x)*smoothstep(1.,.92,v.x)*smoothstep(0.,.08,v.y)*smoothstep(1.,.92,v.y);gl_FragColor=vec4(.02,.012,.02,(1.-(1.-s.r*.75)*(1.-s.g*.62))*k*e);}' });
+  }
+  // Redrawn only when the pose changes. `rig` is the parent of the glasses and of this mesh.
+  draw(renderer, scene, rig, key) {
+    if (key === this.key) return; this.key = key;
+    rig.updateMatrixWorld(true); rig.add(this.cam); this.cam.updateMatrixWorld(true);
+    const bg = new THREE.Color(), al = renderer.getClearAlpha(), shadows = renderer.shadowMap.autoUpdate; renderer.getClearColor(bg); renderer.shadowMap.autoUpdate = false; renderer.setClearColor(0, 1);
+    scene.overrideMaterial = this.depth; renderer.setRenderTarget(this.rt[0]); renderer.clear(); renderer.render(scene, this.cam); scene.overrideMaterial = null;
+    const c = this.blur.uniforms, pass = (from, to, x, y) => { c.t.value = this.rt[from].texture; c.d.value.set(x, y); renderer.setRenderTarget(this.rt[to]); renderer.render(this.quad, this.cam2 ||= new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)); };
+    pass(0, 1, 1, 0); pass(1, 0, 0, 1); pass(0, 1, .7, 0); pass(1, 0, 0, .7);
+    renderer.setRenderTarget(null); renderer.setClearColor(bg, al); renderer.shadowMap.autoUpdate = shadows; rig.remove(this.cam);
+  }
 }
 
 // Sunlight falling through the glasses onto the floor: sharp at the rim, softer further out,
@@ -260,7 +222,7 @@ export function sunPatch() {
         float eye=smoothstep(soft,-soft,s.x)*inb, all=smoothstep(soft,-soft,s.y)*inb, fr=clamp(all-eye,0.,1.);
         float tm=max(box(vec2(p.x-6.9,-p.y+4.),vec2(.12,7.5),.7),box(vec2(p.x+6.6,-p.y+4.),vec2(.12,7.5),.7))*.45;
         float sh=max(fr*.62,tm*(1.-all)*.7);
-        float a=max(sh,eye*.72); vec3 c=mix(vec3(.03,.02,.03),lens,eye/(eye+sh+.001));
+        float a=max(sh,eye*.42); vec3 c=mix(vec3(.03,.02,.03),lens,eye/(eye+sh+.001));
         gl_FragColor=vec4(c,a*k);
         #include <colorspace_fragment>
       }` });

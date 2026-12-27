@@ -1,0 +1,1 @@
+studio.exr from @pmndrs/assets 1.7.0 (photographed studio lighting), CC0 1.0 public domain.
