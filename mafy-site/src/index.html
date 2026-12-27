@@ -53,9 +53,10 @@
   <button type="button" id="arclose" aria-label="Close">✕</button>
   <p id="arsay" role="status"></p>
   <div id="arsheet">
-    <h2>Try it on</h2>
-    <p id="arwhy">See the glasses on your face, live.</p>
+    <h2 id="artitle">Try it on</h2>
+    <p id="arwhy" role="status">See the glasses on your face, live.</p>
     <button type="button" class="go" id="arcam">Open camera</button>
+    <label class="alt" id="arself">Take a selfie<input type="file" id="arselfie" accept="image/*" capture="user"></label>
     <label class="alt">Use a photo<input type="file" id="arfile" accept="image/*"></label>
     <p class="small">Your picture stays on this device. Nothing is uploaded.</p>
   </div>

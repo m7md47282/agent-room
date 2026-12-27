@@ -82,12 +82,17 @@ nav a{line-height:44px;opacity:.72}nav a[aria-current]{opacity:1;font-weight:700
 .trying header,.trying #behind,.trying #dock,.trying #panel,.trying .label,.trying .chapter{visibility:hidden!important}
 #ar{position:fixed;inset:0;z-index:6;color:#fff;--ink:#fff;--bg:#050506;pointer-events:none}
 #ar button,#ar label,#ar img{pointer-events:auto}
-#arclose{position:absolute;top:max(14px,env(safe-area-inset-top));right:16px;width:48px;height:48px;border-radius:50%;background:#050506a6;font-size:18px}
+#arclose{position:absolute;z-index:2;top:max(14px,env(safe-area-inset-top));right:16px;width:48px;height:48px;border-radius:50%;background:#050506a6;font-size:18px}
 #arsay{position:absolute;top:24px;left:80px;right:80px;text-align:center;font-weight:700;text-shadow:0 1px 10px #000}
 #arsheet{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:24px;text-align:center;background:#050506}
 #arsheet h2{font-size:44px;font-weight:750;letter-spacing:-.035em;line-height:1}
 #arsheet p{max-width:34ch;text-wrap:balance}#arsheet .go,#arsheet .alt{width:min(300px,100%)}#arsheet .go{margin-top:16px}#arsheet .small{margin-top:10px;font-size:15px;opacity:.8}
-#arfile{position:absolute;width:1px;height:1px;opacity:0}.alt:focus-within{outline:3px solid #fff;outline-offset:3px}
+#arsheet .go,#arsheet .alt{order:1;margin:0}#arsheet .small{order:2}#arsheet #arcam{margin-top:16px}
+#ar.blocked #arcam{order:2;background:none;color:#fff;margin:0;text-decoration:underline;text-underline-offset:4px;font-weight:600}
+#ar.blocked #arself{background:#fff;color:#050506;margin-top:16px}@media (pointer:fine){#arself{display:none}#ar.blocked #arself+.alt{background:#fff;color:#050506;margin-top:16px}}
+#arcam:disabled{opacity:.65}
+#arvid{position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:.01;pointer-events:none}
+#arfile,#arselfie{position:absolute;width:1px;height:1px;opacity:0}.alt:focus-within{outline:3px solid #fff;outline-offset:3px}
 #arbar{position:absolute;left:0;right:0;bottom:0;padding:60px 12px max(22px,env(safe-area-inset-bottom));background:linear-gradient(#0000,#000000a6);display:none;flex-direction:column;align-items:center;gap:14px}
 #ar.live #arbar{display:flex}
 #arbar .picker{display:flex;width:min(540px,100%)}#arbar .picker button{flex:1}

@@ -18,7 +18,7 @@ export function setup(a) {
   head.add(mesh, skull, wear); head.visible = false; api.scene.add(head);
   $('#arclose').onclick = () => { location.hash = '#shop'; };
   $('#arcam').onclick = camera;
-  $('#arfile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) still(f); };
+  for (const id of ['#arfile', '#arselfie']) $(id).onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) still(f); };
   $('#arsnap').onclick = snap;
   $('#arback').onclick = () => { $('#arshot').hidden = true; };
   $('#arsave').onclick = save;
@@ -28,7 +28,7 @@ function sheet(show, text) { $('#arsheet').hidden = !show; if (text) $('#arwhy')
 
 export function open() {
   ar.on = true; ar.face = false; head.visible = false; $('#ar').hidden = false; $('#arshot').hidden = true;
-  wear.add(api.rig); sheet(true);
+  wear.add(api.rig); blocked(false); sheet(true, 'See the glasses on your face, live.');
 }
 export function close() {
   ar.on = false; session++; stop(); photo = null; head.visible = false; api.home(); $('#ar').hidden = true;
@@ -52,20 +52,37 @@ async function fetchTracker() {
   t.onResults(result); await t.initialize(); tracker = t;
 }
 
+// When the live camera is refused, say so plainly and lead with what does work: the phone's own camera app.
+function blocked(on, title, why) {
+  $('#ar').classList.toggle('blocked', on); $('#artitle').textContent = on ? title : 'Try it on';
+  $('#arcam').textContent = on ? 'Try live camera again' : 'Open camera';
+  if (on) sheet(true, why + (matchMedia('(pointer:coarse)').matches ? ' Take a selfie instead and the glasses go on it.' : ' Use a photo instead and the glasses go on it.'));
+}
+const within = (p, ms) => Promise.race([p, new Promise(r => setTimeout(r, ms))]);
+
 export async function camera() {
   const mine = ++session; stop(); photo = null;
-  if (!navigator.mediaDevices?.getUserMedia) return sheet(true, 'This browser has no camera access here. Use a photo instead.');
-  $('#arcam').disabled = true;
+  if (!navigator.mediaDevices?.getUserMedia) return blocked(true, 'No live camera here', 'This app or browser does not share the camera with web pages.');
+  const b = $('#arcam'); b.disabled = true; b.textContent = 'Opening camera…';
+  const hint = setTimeout(() => sheet(true, 'Waiting for permission. Look for a pop-up asking to use your camera, and tap Allow.'), 2500);
+  const t0 = performance.now();
   try {
     const st = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } } });
     if (mine !== session) return st.getTracks().forEach(t => t.stop());
     stream = st;
   } catch (e) {
-    return sheet(true, e.name === 'NotFoundError' ? 'No camera found. Use a photo instead.' : 'The camera is blocked here. Allow it in your browser, or use a photo instead.');
-  } finally { $('#arcam').disabled = false; }
-  video ||= Object.assign(document.createElement('video'), { playsInline: true, muted: true });
-  video.srcObject = stream; await video.play().catch(() => {});
-  ar.mirror = true; begin(); say('Getting the glasses ready…');
+    if (mine !== session) return;
+    await within(new Promise(() => {}), 500 - (performance.now() - t0)); // an instant refusal should still be seen to happen
+    if (mine !== session) return;
+    if (e.name === 'NotFoundError') return blocked(true, 'No camera found', 'This device has no camera we can use.');
+    if (e.name === 'NotReadableError') return blocked(true, 'Camera is busy', 'Another app is using it. Close that app and try again.');
+    return blocked(true, 'Live camera is blocked', window.top !== window ? 'The app showing this page does not allow it, or permission was refused.' : 'Allow the camera for this site in your browser settings, then try again.');
+  } finally { clearTimeout(hint); b.disabled = false; if (b.textContent === 'Opening camera…') b.textContent = 'Open camera'; }
+  blocked(false);
+  // iPhones only play camera video that is on the page, so it sits there, invisible
+  if (!video) { video = document.createElement('video'); video.id = 'arvid'; video.muted = video.playsInline = video.autoplay = true; for (const a of ['muted', 'playsinline', 'autoplay']) video.setAttribute(a, ''); document.body.append(video); }
+  video.srcObject = stream; ar.mirror = true; begin(); say('Getting the glasses ready…');
+  await within(video.play().catch(() => {}), 3000);
   try { await load(); } catch { stop(); return sheet(true, 'The try-on could not load. Check your connection and try again.'); }
   if (mine === session) say('Look at the camera');
 }
