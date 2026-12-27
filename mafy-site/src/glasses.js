@@ -36,11 +36,15 @@ function flat(x, y) {
   return [e, o];
 }
 
-function frontGeometry(h) {
+// Long work is cut into short slices so the intro keeps moving while the model is built.
+let since = 0;
+const breathe = async () => { if (performance.now() - since > 9) { await new Promise(r => setTimeout(r)); since = performance.now(); } };
+
+async function frontGeometry(h, step) {
   const x0 = -7.5, y0 = -2.95, z0 = -.95;
   const nx = Math.ceil(15 / h) + 1, ny = Math.ceil(5.9 / h) + 1, nz = Math.ceil(1.4 / h) + 1;
   const F = new Float32Array(nx * ny * nz), id = (i, j, k) => i + nx * (j + ny * k);
-  for (let j = 0; j < ny; j++) for (let i = 0; i <= nx >> 1; i++) {
+  for (let j = 0; j < ny; j++) { await breathe(); step(.6 * j / ny); for (let i = 0; i <= nx >> 1; i++) {
     const x = x0 + i * h, y = y0 + j * h, [e, o] = flat(x, y), d2 = Math.max(o, -e), ax = Math.abs(x);
     for (let k = 0; k < nz; k++) {
       const z = z0 + k * h, r = .15, qx = d2 + r, qz = Math.abs(z) - .25 + r;
@@ -49,14 +53,14 @@ function frontGeometry(h) {
       d = smin(d, (Math.hypot(px, py, pz) - 1) * .22, .22);
       F[id(i, j, k)] = d;
     }
-  }
+  } }
   // exact mirror; the grid is centred so i <-> nx-1-i (15/h is kept even below)
   for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = (nx >> 1) + 1; i < nx; i++) F[id(i, j, k)] = F[id(nx - 1 - i, j, k)];
 
   const vert = new Int32Array(nx * ny * nz).fill(-1), P = [], I = [];
   const C = [[0,0,0],[1,0,0],[0,1,0],[1,1,0],[0,0,1],[1,0,1],[0,1,1],[1,1,1]];
   const E = [[0,1],[2,3],[4,5],[6,7],[0,2],[1,3],[4,6],[5,7],[0,4],[1,5],[2,6],[3,7]];
-  for (let k = 0; k < nz - 1; k++) for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
+  for (let k = 0; k < nz - 1; k++) for (let j = 0; j < ny - 1; j++) { await breathe(); for (let i = 0; i < nx - 1; i++) {
     const v = C.map(c => F[id(i + c[0], j + c[1], k + c[2])]);
     let neg = 0; for (const q of v) if (q < 0) neg++;
     if (!neg || neg === 8) continue;
@@ -67,9 +71,10 @@ function frontGeometry(h) {
     }
     vert[id(i, j, k)] = P.length / 3;
     P.push(x0 + (i + sx / n) * h, y0 + (j + sy / n) * h, z0 + (k + sz / n) * h);
-  }
+  } }
+  step(.8);
   const quad = (a, b, c, d, f) => f ? I.push(a, b, c, a, c, d) : I.push(a, c, b, a, d, c);
-  for (let k = 1; k < nz - 1; k++) for (let j = 1; j < ny - 1; j++) for (let i = 1; i < nx - 1; i++) {
+  for (let k = 1; k < nz - 1; k++, await breathe()) for (let j = 1; j < ny - 1; j++) for (let i = 1; i < nx - 1; i++) {
     const s = F[id(i, j, k)] < 0, V = (a, b, c) => vert[id(i - a, j - b, k - c)];
     if (s !== F[id(i + 1, j, k)] < 0) quad(V(0,1,1), V(0,0,1), V(0,0,0), V(0,1,0), s);
     if (s !== F[id(i, j + 1, k)] < 0) quad(V(1,0,1), V(1,0,0), V(0,0,0), V(0,0,1), s);
@@ -78,6 +83,7 @@ function frontGeometry(h) {
   // Taubin smoothing removes the grid without shrinking the shape
   const n = P.length / 3, sum = new Float32Array(n * 3), cnt = new Float32Array(n);
   for (const f of [.5, -.53, .5, -.53, .5, -.53]) {
+    await breathe();
     sum.fill(0); cnt.fill(0);
     for (let t = 0; t < I.length; t += 3) for (let q = 0; q < 3; q++) {
       const a = I[t + q], b = I[t + (q + 1) % 3]; cnt[a]++;
@@ -135,21 +141,17 @@ function lensGeometry(side) {
   }
   return geo(P, I, D, U);
 }
-function markGeometry(side) {
-  const P = [], U = [], I = [], D = [], n = 14, s0 = 1.1, s1 = 3.9;
-  for (let i = 0; i <= n; i++) for (const v of [0, 1]) {
-    const s = s0 + (s1 - s0) * i / n, p = path(s);
-    P.push(side * (p[0] + .192), (v - .5) * .7, -s); U.push(side > 0 ? i / n : 1 - i / n, v); D.push(7 + s);
+// Outline of the right half, drawn by the intro: [silhouette from bridge top round to bridge bottom, lens edge]
+export function outline() {
+  const cx = 3.4, cy = .6, out = [];
+  for (let i = 0; i <= 200; i++) {
+    const t = Math.PI * (.999 - i / 200 * 1.998), dx = Math.cos(t), dy = Math.sin(t);
+    let r = 1; while (r < 6 && flat(cx + dx * r, cy + dy * r)[1] < 0 && cx + dx * r > 0) r += .04;
+    for (let lo = r - .04, k = 0; k < 8; k++) { const m = (lo + r) / 2; if (flat(cx + dx * m, cy + dy * m)[1] < 0) lo = m; else r = m; }
+    const x = cx + dx * r; if (x > .04) out.push([x, cy + dy * r, bend(x) + .2]);
   }
-  for (let i = 0; i < n; i++) { const a = i * 2; side > 0 ? I.push(a, a + 2, a + 1, a + 1, a + 2, a + 3) : I.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
-  return geo(P, I, D, U);
-}
-export function markTexture() {
-  const c = document.createElement('canvas'); c.width = 1024; c.height = 256;
-  const x = c.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, 1024, 256);
-  x.fillStyle = '#fff'; x.font = '800 210px "Mona Sans Variable", sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
-  x.fillText('mafy', 512, 110);
-  const t = new THREE.CanvasTexture(c); t.anisotropy = 8; return t;
+  out.unshift([0, out[0][1], .2]); out.push([0, out.at(-1)[1], .2]);
+  return [out, EYE.map(([x, y]) => [x, y, bend(x) + .2])];
 }
 
 // Acetate / lens material whose colour floods outward from the bridge.
@@ -183,13 +185,13 @@ function dyed(opts, lens) {
   m.u = u; return m;
 }
 
-export function geometries(low) {
+export async function geometries(low, step = () => {}) {
   const h = low ? 15 / 130 : 15 / 270;
-  return { front: frontGeometry(h), lens: [1, -1].map(lensGeometry), temple: [1, -1].map(s => templeGeometry(s, low ? 40 : 130, low ? 14 : 40)), mark: [1, -1].map(markGeometry) };
+  return { front: await frontGeometry(h, step), lens: [1, -1].map(lensGeometry), temple: [1, -1].map(s => templeGeometry(s, low ? 40 : 130, low ? 14 : 40)) };
 }
 
 export class Glasses extends THREE.Group {
-  constructor(G, tex) {
+  constructor(G, full) {
     super();
     const frame = this.frame = dyed({ roughness: .2, clearcoat: 1, clearcoatRoughness: .03, envMapIntensity: 1 });
     const lens = this.lens = dyed({ roughness: .04, metalness: 0, clearcoat: 1, clearcoatRoughness: .01, depthWrite: false, side: THREE.FrontSide }, true);
@@ -200,9 +202,7 @@ export class Glasses extends THREE.Group {
     this.hinges = []; 
     this.temples = [1, -1].map((s, i) => {
       const t = new THREE.Group(); t.add(new THREE.Mesh(G.temple[i], frame));
-      if (tex) {
-        const mk = new THREE.Mesh(G.mark[i], new THREE.MeshStandardMaterial({ color: '#f3efe6', metalness: .9, roughness: .3, alphaMap: tex, transparent: true, depthWrite: false }));
-        mk.renderOrder = 1; t.add(mk);
+      if (full) {
         const hg = new THREE.Group();
         for (const y of [-.19, 0, .19]) { const c = new THREE.Mesh(new THREE.CylinderGeometry(.1, .1, .17, 24), metal); c.position.y = y; hg.add(c); }
         const pl = new THREE.Mesh(new THREE.CapsuleGeometry(.13, .5, 6, 16), metal); pl.rotation.x = Math.PI / 2; pl.scale.x = .35; pl.position.set(s * .06, 0, -.35); hg.add(pl);

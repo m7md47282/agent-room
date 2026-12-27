@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { BRAND, COLORS } from './config.js';
-import { Glasses, geometries, markTexture, sunPatch } from './glasses.js';
+import { Glasses, geometries, outline, sunPatch } from './glasses.js';
 
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), mix = (a, b, t) => a + (b - a) * t;
@@ -13,7 +13,7 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');
    b: 0 = full-colour page, 1 = pale page. all: the twelve pairs. sun: light on the floor. */
 const base = { az: 0, el: 0, w: 20, tw: 20, x: 0, y: 0, z: 0, roll: 0, ox: 0, oy: 0, fold: 0, ex: 0, b: 0, all: 0, sun: 0 };
 const SHOTS = [
-  { az: -16, el: 5, w: 21, z: -2, oy: .02 },
+  { az: -16, el: 7, w: 20, tw: 18.5, z: -2, y: -1.9, oy: .02 },
   { az: 38, el: 22, w: 8.6, x: 4.2, y: .5, z: -.6, roll: -9, ox: .33, oy: .13 },
   { az: 82, el: 4, w: 14, x: 6, y: .3, z: -4.2, ox: .2, oy: .12, b: 1 },
   { az: 50, el: 17, w: 31, tw: 24, z: -2.6, ex: 1, ox: .17, oy: .1, b: 1 },
@@ -37,7 +37,7 @@ let shot = { ...VIEWS.front }, mx = 0, my = 0, sx = 0, sy = 0;
 function read(k) { try { return localStorage.getItem(k); } catch { return null; } }
 
 /* ---------- page ---------- */
-const swatch = (c, i) => `<button type="button" data-c="${i}" aria-label="${c.name}" style="--f:${c.frame};--l:${c.spots || c.frame}"${c.alpha ? ' class="clear"' : ''}><i></i></button>`;
+const swatch = (c, i) => `<button type="button" data-c="${i}" aria-label="${c.name}" style="--i:${i};--f:${c.frame};--l:${c.spots || c.frame}"${c.alpha ? ' class="clear"' : ''}><i></i></button>`;
 $$('.picker').forEach(e => e.innerHTML = COLORS.map(swatch).join(''));
 $('#product').textContent = BRAND.product;
 $('#price').textContent = BRAND.price || 'Price on request';
@@ -47,7 +47,7 @@ const chapters = $$('.chapter'), labels = $$('.label'), N = SHOTS.length;
 /* ---------- 3D ---------- */
 let renderer;
 try { renderer = new THREE.WebGLRenderer({ canvas: $('#gl'), antialias: true, alpha: true, powerPreference: 'high-performance' }); }
-catch { document.body.classList.add('ready', 'flat'); }
+catch { document.body.classList.add('flat', 'live'); document.body.classList.remove('intro'); }
 
 const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(26, 1, .1, 400), rig = new THREE.Group();
 let hero, chorus = [], sun, W = 1, H = 1, dpr = Math.min(devicePixelRatio, 2);
@@ -73,21 +73,72 @@ function layout() {
   W = innerWidth; H = innerHeight; cam.aspect = W / H; cols = W / H > 1.15 ? 4 : W / H > .75 ? 3 : 2;
   renderer.setPixelRatio(dpr); renderer.setSize(W, H, false);
 }
-function start() {
+function aim(s, dAz, dEl) {
+  const [cx, cy] = slot(cur), rows = Math.ceil(COLORS.length / cols), a = s.all, tall = W / H < 1, fit = Math.min(W / H, 1.65);
+  const gridW = Math.max(cols * PITCH.x, (rows * PITCH.y + 9) * fit) * 1.06;
+  const w = mix(tall ? s.tw : s.w, gridW, a), d = w / (2 * Math.tan(13 * rad) * fit);
+  const az = (s.az + dAz) * rad, el = (s.el + dEl) * rad, X = s.x - cx * a, Y = s.y - cy * a;
+  cam.position.set(X + d * Math.sin(az) * Math.cos(el), Y + d * Math.sin(el), s.z + d * Math.cos(az) * Math.cos(el));
+  cam.up.set(Math.sin(s.roll * rad), Math.cos(s.roll * rad), 0); cam.lookAt(X, Y, s.z);
+  cam.near = Math.max(.1, d / 50); cam.far = d + 120;
+  cam.setViewOffset(W, H, tall ? 0 : -s.ox * W, tall ? s.oy * H : 0, W, H);
+}
+
+/* ---------- intro: a line draws the frame while the model builds, then becomes it ---------- */
+const FRONT = { ...base, w: 21, tw: 18.5 };
+let load = 0, drawn = 0, intro = null, look = cur, rush = 1;
+const shapes = outline(), paths = $$('#intro path');
+function sketch() {
+  W = innerWidth; H = innerHeight; aim(FRONT, 0, 0); cam.aspect = W / H; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+  const v = new THREE.Vector3();
+  paths.forEach((el, n) => {
+    const s = n < 2 ? 1 : -1, pts = shapes[n % 2].map(([x, y, z]) => { v.set(s * x, y, z).project(cam); return `${((v.x + 1) / 2 * W).toFixed(1)} ${((1 - v.y) / 2 * H).toFixed(1)}`; });
+    el.setAttribute('d', 'M' + pts.join('L') + (n % 2 ? 'Z' : '')); el.setAttribute('pathLength', 1);
+  });
+}
+function draw(now) {
+  const dt = Math.min(.05, (now - last) / 1000 || .016); last = now;
+  drawn = Math.min(load, drawn + dt / (calm.matches ? .01 : 1.7)); // real progress, but never faster than the pen
+  paths.forEach((el, n) => { const q = smooth(clamp(n % 2 ? drawn * 1.6 - .6 : drawn * 1.25)); el.style.strokeDasharray = `${q} 2`; el.style.opacity = q > .001 ? 1 : 0; });
+  if (drawn < 1) return requestAnimationFrame(draw);
+  document.body.classList.add('ready');
+  if (calm.matches || shop) finish(); else intro = { t: 0, n: 0, show: [6, 2, 8].filter(i => i !== cur).concat(cur) };
+  requestAnimationFrame(frame);
+}
+function finish() {
+  if (intro) { look = cur; hero.dye(COLORS[cur]); }
+  intro = null; document.body.classList.remove('intro'); document.body.classList.add('live');
+}
+for (const n of ['pointerdown', 'wheel', 'keydown']) addEventListener(n, () => { if (intro) rush = 3; }, { passive: true }); // impatient? play it faster
+const over = (t, a, b) => smooth(clamp((t - a) / (b - a)));
+function play(dt) {
+  const t = intro.t += dt * rush, o = intro;
+  if (o.n < o.show.length && t > .1 + o.n * .72) { look = o.show[o.n++]; hero.dye(COLORS[look]); }
+  const e = over(t, .75, 3.5), s = lerpShot(FRONT, SHOTS[0], e);
+  s.az = mix(360, SHOTS[0].az, e); s.el += Math.sin(e * Math.PI) * 13; // one full turn
+  const near = Math.sin(e * Math.PI) * 3; s.w -= near; s.tw -= near;
+  s.fold = 1 - over(t, .7, 2);
+  s.drop = [0, 1].map(i => (1 - clamp((t - .25 - i * .16) / .75)) ** 3 * 34);
+  if (t > 3.5) finish();
+  return s;
+}
+
+async function start() {
   renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 1;
   studio();
   const key = new THREE.DirectionalLight('#fff', 1.6); key.position.set(-6, 12, 9); scene.add(key);
-  hero = new Glasses(geometries(false), markTexture()); hero.dye(COLORS[cur], true); rig.add(hero);
+  hero = new Glasses(await geometries(false, v => load = v * .6), true); rig.add(hero);
+  const c = COLORS[cur]; hero.dye(calm.matches || shop ? c : { frame: c.ink, lens: c.lens }, true);
   sun = sunPatch(); rig.add(sun);
-  const low = geometries(true);
+  const low = await geometries(true, v => load = .6 + v * .25);
   chorus = COLORS.map((c, i) => {
     const g = new Glasses(low); g.dye(c, true); g.visible = false;
     const hit = new THREE.Mesh(new THREE.BoxGeometry(15, 7, 3), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, transparent: true, opacity: 0 }));
     hit.userData.i = i; g.add(hit); g.hit = hit; scene.add(g); return g;
   });
-  layout(); addEventListener('resize', layout);
-  document.body.classList.add('ready');
-  requestAnimationFrame(frame);
+  layout(); load = .9;
+  await renderer.compileAsync(scene, cam).catch(() => {});
+  renderer.render(scene, cam); load = 1;
 }
 
 /* ---------- colour ---------- */
@@ -95,7 +146,7 @@ const rgb = {}, tmp = new THREE.Color();
 for (const k of ['bg', 'ink', 'pale', 'dark']) rgb[k] = new THREE.Color(COLORS[cur][k]);
 function pick(i) {
   if (i === cur) return;
-  cur = i; const c = COLORS[i];
+  cur = look = i; const c = COLORS[i];
   try { localStorage.setItem('mafy-colour', c.id); } catch {}
   if (hero) { hero.dye(c, frame.s?.all > .5); studio(); }
   paint();
@@ -110,7 +161,7 @@ function paint() {
 }
 
 /* ---------- loop ---------- */
-let last = 0, slow = 0;
+let settle = 0, last = 0, slow = 0;
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(.05, (now - last) / 1000 || .016); 
@@ -126,15 +177,16 @@ function frame(now) {
   const i = Math.min(N - 2, Math.floor(p)), f = p - i;
   const film = lerpShot(SHOTS[i], SHOTS[i + 1], .86 * smooth(clamp((f - .16) / .68)) + .14 * f);
   const V = VIEWS[view]; for (const k in base) shot[k] += (V[k] - shot[k]) * ease(4.5);
-  const s = shopT === 0 ? film : shopT === 1 ? { ...shot } : lerpShot(film, shot, smooth(shopT));
-  Object.assign(frame, { s });
+  let s = shopT === 0 ? film : shopT === 1 ? { ...shot } : lerpShot(film, shot, smooth(shopT));
+  if (intro) s = play(dt);
+  frame.s = s;
 
   yaw += (yawT - yaw) * ease(8); pitch += (pitchT - pitch) * ease(8);
   sx += (mx - sx) * ease(3); sy += (my - sy) * ease(3);
-  const t = now / 1000, idle = calm.matches ? 0 : 1 - s.sun, tall = W / H < 1;
+  const t = now / 1000, idle = calm.matches ? 0 : 1 - s.sun;
 
   // the twelve
-  const [cx, cy] = slot(cur), rows = Math.ceil(COLORS.length / cols), a = s.all;
+  const [cx, cy] = slot(cur), a = s.all;
   const wave = (x, y) => (Math.sin(x * .09 + y * .2 + t * .9) * .07 * idle) * a;
   chorus.forEach((g, j) => {
     const [x, y] = slot(j), far = Math.hypot(x - cx, y - cy) / 60, k = smooth(clamp((a - .12 - far * .55) / .4));
@@ -143,25 +195,19 @@ function frame(now) {
     g.position.set(x - cx, y - cy, (1 - k) * -40); g.scale.setScalar(.4 + .6 * k); g.rotation.y = wave(x, y) + (1 - k) * 2.4;
   });
 
-  hero.tick(dt); hero.pose(s.fold, s.ex);
+  hero.tick(intro ? dt * 1.7 * rush : dt); hero.pose(s.fold, s.ex);
+  s.drop?.forEach((z, j) => hero.lenses[j].position.z += z);
+  settle = intro ? 0 : settle + (1 - settle) * ease(1.5);
   rig.rotation.set(pitch * smooth(shopT), wave(cx, cy) + yaw * smooth(shopT), 0);
-  hero.position.y = Math.sin(t * 1.1) * .12 * idle * (1 - a);
+  hero.position.y = Math.sin(t * 1.1) * .12 * idle * (1 - a) * settle;
   sun.visible = s.sun > .01; sun.material.uniforms.k.value = smooth(clamp(s.sun * 1.6 - .6));
   sun.material.uniforms.lens.value.lerp(tmp.set(COLORS[cur].frame), ease(4));
 
   // camera
-  const fit = Math.min(W / H, 1.65);
-  const gridW = Math.max(cols * PITCH.x, (rows * PITCH.y + 9) * fit) * 1.06;
-  const w = mix(tall ? s.tw : s.w, gridW, a), d = w / (2 * Math.tan(13 * rad) * fit);
-  const az = (s.az + sx * 5 * (1 - a * .5)) * rad, el = (s.el + sy * 3) * rad;
-  const X = s.x - cx * a, Y = s.y - cy * a;
-  cam.position.set(X + d * Math.sin(az) * Math.cos(el), Y + d * Math.sin(el), s.z + d * Math.cos(az) * Math.cos(el));
-  cam.up.set(Math.sin(s.roll * rad), Math.cos(s.roll * rad), 0); cam.lookAt(X, Y, s.z);
-  cam.near = Math.max(.1, d / 50); cam.far = d + 120;
-  cam.setViewOffset(W, H, tall ? 0 : -s.ox * W, tall ? s.oy * H : 0, W, H);
+  aim(s, sx * 5 * (1 - a * .5) * settle, sy * 3 * settle);
 
   // page colour
-  const c = COLORS[cur]; for (const k in rgb) rgb[k].lerp(tmp.set(c[k]), ease(5));
+  const c = COLORS[look]; for (const k in rgb) rgb[k].lerp(tmp.set(c[k]), ease(intro ? 7 * rush : 5));
   const css = (a, b) => tmp.copy(a).lerp(b, smooth(clamp(s.b))).getStyle(), root = document.documentElement.style;
   root.setProperty('--bg', css(rgb.bg, rgb.pale)); root.setProperty('--ink', tmp.copy(s.b > .5 ? rgb.dark : rgb.ink).getStyle());
 
@@ -176,7 +222,7 @@ function frame(now) {
     el.style.opacity = o; el.style.visibility = o > .01 ? 'visible' : 'hidden';
     if (o > .01) { el.style.fontVariationSettings = `"wdth" ${mix(125, 75, clamp(Math.abs(q) * 1.9)).toFixed(1)}`; el.style.transform = `translate(-50%,-50%) scale(${(1 + q * .35).toFixed(3)})`; }
   };
-  word($('#wordmark'), 0); word($('#through'), 4);
+  word($('#through'), 4);
   $('#bigname').style.opacity = clamp(shopT * 2 - 1); 
   $('#dock').style.opacity = 1 - clamp(shopT * 3); $('#dock').inert = shop;
   $('#panel').style.setProperty('--k', smooth(clamp(shopT * 1.6 - .6))); 
@@ -237,7 +283,13 @@ function route() {
   document.title = shop ? 'mafy shop' : 'mafy glasses';
 }
 addEventListener('hashchange', route);
-$('#home').onclick = () => { keep = 0; if (!shop) scrollTo(0, 0); };
+history.scrollRestoration = 'manual';
 
 setQty(1); paint(); route();
-if (renderer) Promise.race([document.fonts.load('800 40px "Mona Sans Variable"'), new Promise(r => setTimeout(r, 1500))]).then(() => setTimeout(start, 30));
+if (renderer) {
+  document.documentElement.style.setProperty('--bg', COLORS[cur][shop ? 'pale' : 'bg']);
+  document.documentElement.style.setProperty('--ink', COLORS[cur][shop ? 'dark' : 'ink']);
+  addEventListener('resize', () => { layout(); sketch(); });
+  sketch(); requestAnimationFrame(draw);
+  start().catch(e => { console.error(e); document.body.classList.add('flat', 'live'); document.body.classList.remove('intro'); });
+}

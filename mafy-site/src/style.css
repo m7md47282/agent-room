@@ -8,17 +8,24 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 :focus-visible{outline:3px solid var(--ink);outline-offset:3px;border-radius:12px}
 .sr{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
 
-header{position:fixed;z-index:5;inset:0 0 auto;display:flex;justify-content:space-between;align-items:center;padding:14px clamp(16px,3vw,40px)}
-#home{font-weight:800;font-size:24px;line-height:44px;letter-spacing:-.03em;font-variation-settings:"wdth" 125}
+header{position:fixed;z-index:5;inset:0 0 auto;display:flex;justify-content:flex-end;padding:14px clamp(16px,3vw,40px)}
 nav{display:flex;gap:22px}
 nav a{line-height:44px;opacity:.72}nav a[aria-current]{opacity:1;font-weight:700}
 
 #behind,#gl{position:fixed;inset:0;width:100%;height:100%;height:100lvh}
-#gl{opacity:0;transition:opacity .9s}.ready #gl{opacity:1}
+#gl{opacity:0;transition:opacity .35s}.ready #gl{opacity:1}
+#intro{position:fixed;inset:0;width:100%;height:100%;height:100lvh;pointer-events:none;transition:opacity .5s .15s}
+#intro path{fill:none;stroke:var(--ink);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.ready #intro,.flat #intro{opacity:0}
+.intro{overflow:hidden}
+.intro #behind,.intro header,.intro #film,.intro #dock,.intro #panel{visibility:hidden}.intro .chapter{visibility:hidden!important}
+.live header,.live #film,.live #dock .picker{animation:show .8s both}
+.live .hero h1,.live .hero p{animation:rise 1s cubic-bezier(.2,.8,.2,1) both}.live .hero p{animation-delay:.1s}
+.live #dock .picker i{animation:pop .7s cubic-bezier(.3,1.6,.5,1) both;animation-delay:calc(var(--i)*35ms + .15s)}
+@keyframes show{from{opacity:0}}@keyframes rise{from{opacity:0;translate:0 40px}}@keyframes pop{from{transform:scale(0)}}
 .shopping #gl{touch-action:none}
 #behind{overflow:hidden}
 #behind b{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-weight:800;line-height:.78;letter-spacing:-.055em;text-align:center;white-space:nowrap;font-variation-settings:"wdth" 125}
-#wordmark{font-size:min(37vw,78vh)}
 #through{font-size:min(18vw,34vh);visibility:hidden}
 #behind #bigname{opacity:0;left:33%;top:27%;font-size:min(calc(92vw/var(--n)),40vh);color:color-mix(in srgb,var(--ink) 16%,var(--bg))}
 #nogl{display:none;position:fixed;inset:45% 16px auto;text-align:center}.flat #nogl{display:block}
@@ -67,7 +74,6 @@ nav a{line-height:44px;opacity:.72}nav a[aria-current]{opacity:1;font-weight:700
 @media (max-width:480px){#dock .picker i{width:22px;height:22px}}
 @media (max-aspect-ratio:1/1){
   .chapter:not(.hero,.mid){bottom:96px}
-  #wordmark{top:46%!important}
   #behind #bigname{left:50%;top:26%;font-size:min(calc(140vw/var(--n)),30vh)}
   #panel{top:auto;bottom:max(12px,env(safe-area-inset-bottom));left:16px;right:16px;width:auto;margin:0;transform:translateY(calc((1 - var(--k))*60px));max-height:62dvh}
   .head{display:flex;justify-content:space-between;align-items:baseline;gap:16px}
@@ -76,4 +82,4 @@ nav a{line-height:44px;opacity:.72}nav a[aria-current]{opacity:1;font-weight:700
   .views{margin:6px 0 10px;gap:0 18px}#note{margin-top:8px}
 }
 @media (max-height:620px) and (min-aspect-ratio:1/1){.chapter:not(.hero,.mid){bottom:84px}.row{margin-top:10px}.views{margin:4px 0}#panel .picker button{height:44px}#panel .picker i{width:28px;height:28px}}
-@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
