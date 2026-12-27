@@ -199,7 +199,11 @@ function play(dt) {
 async function start() {
   renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 1;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  studioMap = await new EXRLoader().loadAsync(studioFile); studioMap.mapping = THREE.EquirectangularReflectionMapping;
+  { // unpacked in place, not fetched: strict hosts refuse to fetch data: addresses
+    const x = new EXRLoader().parse(Uint8Array.from(atob(studioFile.split(',')[1]), c => c.charCodeAt(0)).buffer);
+    studioMap = new THREE.DataTexture(x.data, x.width, x.height, x.format, x.type); studioMap.colorSpace = x.colorSpace; studioMap.minFilter = studioMap.magFilter = THREE.LinearFilter; studioMap.generateMipmaps = false; studioMap.needsUpdate = true;
+  }
+  studioMap.mapping = THREE.EquirectangularReflectionMapping;
   { const d = studioMap.image.data, top = THREE.DataUtils.toHalfFloat(60); for (let i = 0; i < d.length; i++) d[i] = d[i] & 0x8000 ? 0 : Math.min(d[i], top); } // tame the bare bulb, it only makes sparkles load = .4;
   studio(true); studio(); key.position.set(-6, 12, 9); scene.add(key, key.target);
   const [high, low] = await geometries(); load = .7;
@@ -378,5 +382,5 @@ if (renderer) {
   document.documentElement.style.setProperty('--ink', (shop ? rgb.dark : rgb.ink).getStyle());
   addEventListener('resize', () => { layout(); sketch(); });
   sketch(); requestAnimationFrame(draw);
-  start().catch(e => { console.error(e); document.body.classList.add('flat', 'live'); document.body.classList.remove('intro'); });
+  start().catch(e => { console.error(e); $('#nogl').textContent = 'The glasses could not load. Reload the page to try again.'; document.body.classList.add('flat', 'live'); document.body.classList.remove('intro'); });
 }
