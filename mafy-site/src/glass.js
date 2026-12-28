@@ -19,6 +19,6 @@ if(u_ref>.001){ vec2 p=gl_FragCoord.xy/u_res, out_=vBent.xy/vBent.w*.5+.5-p; flo
   c*=mix(vec3(1.),vec3(.965,.985,.975),u_ref)*(1.-u_ref*.16*pow(r,22.));
   float n=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453)-.5;
   // the frame, nose pads and arms are right by the lens, so they are seen through it unbent: leave what is already drawn there
-  float m=1.-texture2D(u_near,p).a, a=gl_FragColor.a, A=mix(a,1.,m);
+  vec2 o=.7/u_res; float m=1.-(texture2D(u_near,p).a*2.+texture2D(u_near,p+o).a+texture2D(u_near,p-o).a+texture2D(u_near,p+vec2(o.x,-o.y)).a+texture2D(u_near,p-vec2(o.x,-o.y)).a)/6., a=gl_FragColor.a, A=mix(a,1.,m);
   gl_FragColor=vec4((gl_FragColor.rgb*a+c*(1.-a)*m)/max(A,1e-3)+n/200.,A); }
 #endif`;

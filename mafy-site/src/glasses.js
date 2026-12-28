@@ -90,7 +90,7 @@ function dyed(opts, lens) {
         so*=smoothstep(-.04,.28,nv); // the last sliver before the outline is thinner than a pixel: a full mirror there only sparkles
         // the lamp is close, so its light fades across the frame
         float fall=clamp(.84+.75*vViewPosition.x/vViewPosition.z+.035*vO.y,.55,1.08); reflectedLight.directDiffuse*=fall; reflectedLight.indirectDiffuse*=fall;
-        reflectedLight.indirectDiffuse*=ao*ao*.6+ao*.4;
+        reflectedLight.indirectDiffuse*=ao*ao*.75+ao*.25; reflectedLight.directDiffuse*=.55+.45*ao; // corners and the inside of the rim keep less light
         clearcoatSpecularIndirect*=so;
         { float L=dot(clearcoatSpecularIndirect,vec3(.333)), top=mix(9.,.8,smoothstep(.3,1.,u_win))*so; if(!(L<top)) clearcoatSpecularIndirect=vec3(top*step(0.,L)); } // slivers of the lamp itself, a pixel wide, only sparkle
         { vec3 wr=inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix); float wx=wr.x/max(.2,wr.z)+wr.y*.55;
@@ -115,12 +115,19 @@ function dyed(opts, lens) {
   if (!lens) { const base = m.onBeforeCompile; m.onBeforeCompile = s => { base(s);
     // hand polish: the shine is never perfectly flat, and never evenly clean
     s.fragmentShader = s.fragmentShader.replace('#include <clearcoat_normal_fragment_begin>', `#include <clearcoat_normal_fragment_begin>
-      { vec3 q=vO*1.7; float e0=n3(q); vec3 g=vec3(n3(q+vec3(.15,0,0)),n3(q+vec3(0,.15,0)),n3(q+vec3(0,0,.15)))-e0; clearcoatNormal=normalize(clearcoatNormal-normalMatrix*g*.035); }`)
+      { vec3 q=vO*1.7; float e0=n3(q); vec3 g=vec3(n3(q+vec3(.15,0,0)),n3(q+vec3(0,.15,0)),n3(q+vec3(0,0,.15)))-e0; clearcoatNormal=normalize(clearcoatNormal-normalMatrix*g*.035);
+        // up close: hairlines left by the polishing wheel, seen only where a highlight crosses them
+        float px=length(fwidth(vO)), fine=smoothstep(.02,.006,px);
+        if(fine>0.){ vec3 a1=vec3(.94,.3,.17), a2=vec3(-.34,.9,.27), s1=vec3(dot(vO,a1)*64.,dot(vO,a2)*2.2,vO.z*2.2), s2=vec3(dot(vO,a2)*52.,dot(vO,a1)*1.8,vO.z*1.8+7.);
+          float d1=n3(s1+vec3(.6,0.,0.))-n3(s1), d2=n3(s2+vec3(.6,0.,0.))-n3(s2);
+          clearcoatNormal=normalize(clearcoatNormal-normalMatrix*(a1*d1+a2*d2*.7)*.028*fine); } }`)
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.clearcoatRoughness=clamp(material.clearcoatRoughness+.05*n3(vO*vec3(3.,5.,3.))-.02,.04,1.);')
       .replace('uniform float u_win', 'uniform mat3 normalMatrix; uniform float u_win'); }; }
   if (lens) { const base = m.onBeforeCompile; m.onBeforeCompile = s => { base(s); Object.assign(s.uniforms, glass);
     // where this point would be if the lens were twice as wide: the direction light is bent
     s.vertexShader = s.vertexShader.replace('varying float vD;', 'varying float vD; varying vec4 vBent;').replace('#include <project_vertex>', `#include <project_vertex>\nvBent=projectionMatrix*modelViewMatrix*vec4(position+vec3(position.x-sign(position.x)*${CX.toFixed(2)},position.y,0.),1.);`);
+    // lenses that have been handled: the reflection is a little duller where fingers were
+    s.fragmentShader = s.fragmentShader.replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.roughness=min(1.,material.roughness+.07*smoothstep(.5,.85,n3(vO*vec3(.8,.8,0.)+vec3(sign(vO.x)*3.,1.,0.))));');
     s.fragmentShader = s.fragmentShader.replace('void main() {', GLASS_HEAD + '\nvoid main() {').replace('#include <dithering_fragment>', '#include <dithering_fragment>' + GLASS_LAST); }; }
   // Edge pixels are only partly covered. Read the surface where it really is, not past its edge, or the outline sparkles.
   { const base = m.onBeforeCompile; m.onBeforeCompile = s => { base(s);
@@ -139,7 +146,7 @@ export class Glasses extends THREE.Group {
   constructor(G, full) {
     super();
     // Polished acetate: colour comes from inside, shine from one clear polished surface.
-    const frame = this.frame = dyed({ roughness: .55, specularIntensity: 0, clearcoat: 1, clearcoatRoughness: .085 });
+    const frame = this.frame = dyed({ roughness: .55, specularIntensity: 0, clearcoat: 1, clearcoatRoughness: .05 });
     const lens = this.lens = dyed({ roughness: .015, ior: 1.5, depthWrite: false }, true);
     lens.forceSinglePass = true;
     this.front = new THREE.Mesh(G.front, frame); this.add(this.front);
@@ -150,7 +157,7 @@ export class Glasses extends THREE.Group {
       if (full) this.metalwork(t, s);
       this.add(t); return t;
     });
-    if (full) this.traverse(o => { if (o.isMesh && o.material !== lens) { o.castShadow = o.receiveShadow = true; o.layers.enable(1); } });
+    if (full) this.traverse(o => { if (o.isMesh && o.material !== lens) { o.castShadow = o.receiveShadow = true; o.layers.enable(1); } }); if (full) this.lenses.forEach(l => l.layers.enable(2));
     this.pose(0, 0);
   }
   metalwork(arm, s) {
@@ -195,16 +202,16 @@ export class Contact extends THREE.Mesh {
   constructor(floor) {
     super(new THREE.PlaneGeometry(30, 34).rotateX(-Math.PI / 2).translate(0, 0, -5));
     const rt = () => new THREE.WebGLRenderTarget(512, 512, { depthBuffer: true });
-    this.rt = [rt(), rt(), rt()]; this.renderOrder = -2; this.position.y = floor - .01;
+    this.rt = [rt(), rt(), rt(), rt()]; this.renderOrder = -2; this.position.y = floor - .01;
     this.cam = new THREE.OrthographicCamera(-15, 15, 17, -17, 0, 7); this.cam.position.set(0, floor - .02, -5); this.cam.rotation.x = Math.PI / 2; this.cam.layers.set(1);
     this.depth = new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { lean: { value: 0 } }, vertexShader: 'uniform float lean;varying float d;void main(){vec4 p=modelViewMatrix*vec4(position,1.);d=-p.z;p.xy+=lean*d*vec2(.42,-.62);gl_Position=projectionMatrix*p;}',
       fragmentShader: 'uniform float lean;varying float d;void main(){if(lean>.5){gl_FragColor=vec4(1.-d*.06,1.-d*.06,0.,1.);return;}float k=clamp(1.-d/3.4,0.,1.);gl_FragColor=vec4(pow(k,14.),pow(k,3.)*.75,0.,1.);}' });
     this.blur = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { t: { value: null }, d: { value: new THREE.Vector2() } }, vertexShader: 'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}',
       fragmentShader: 'varying vec2 v;uniform sampler2D t;uniform vec2 d;void main(){vec2 s=vec2(0.);float w=0.;for(int i=-12;i<=12;i++){float x=float(i)/12.,g=exp(-x*x*3.);w+=g;s+=g*vec2(texture2D(t,v+d*x*.012).r,texture2D(t,v+d*x*.055).g);}gl_FragColor=vec4(s/w,0.,1.);}' });
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.blur); this.quad.frustumCulled = false; this.k = { value: 0 };
-    this.material = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { t: { value: this.rt[0].texture }, u: { value: this.rt[2].texture }, k: this.k },
+    this.material = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { t: { value: this.rt[0].texture }, u: { value: this.rt[2].texture }, l: { value: this.rt[3].texture }, k: this.k },
       vertexShader: 'varying vec2 v;void main(){v=vec2(position.x/30.+.5,(position.z+5.)/34.+.5);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-      fragmentShader: 'varying vec2 v;uniform sampler2D t,u;uniform float k;void main(){vec2 s=texture2D(t,v).rg,c=texture2D(u,v).rg;float e=smoothstep(0.,.08,v.x)*smoothstep(1.,.92,v.x)*smoothstep(0.,.08,v.y)*smoothstep(1.,.92,v.y);gl_FragColor=vec4(.02,.012,.02,(1.-(1.-s.r*.7)*(1.-s.g*.42)*(1.-mix(c.r,c.g,.55)*.34))*k*e);}' });
+      fragmentShader: 'varying vec2 v;uniform sampler2D t,u,l;uniform float k;void main(){vec2 s=texture2D(t,v).rg,c=texture2D(u,v).rg;float g=texture2D(l,v).r;float e=smoothstep(0.,.08,v.x)*smoothstep(1.,.92,v.x)*smoothstep(0.,.08,v.y)*smoothstep(1.,.92,v.y);gl_FragColor=vec4(.02,.012,.02,(1.-(1.-s.r*.7)*(1.-s.g*.42)*(1.-mix(c.r,c.g,.55)*.34)*(1.-g*.085))*k*e);}' });
   }
   // Redrawn only when the pose changes. `rig` is the parent of the glasses and of this mesh.
   draw(renderer, scene, rig, key) {
@@ -213,11 +220,12 @@ export class Contact extends THREE.Mesh {
     const bg = new THREE.Color(), al = renderer.getClearAlpha(), shadows = renderer.shadowMap.autoUpdate; renderer.getClearColor(bg); renderer.shadowMap.autoUpdate = false; renderer.setClearColor(0, 1);
     const c = this.blur.uniforms, pass = (from, to, x, y) => { c.t.value = this.rt[from].texture; c.d.value.set(x, y); renderer.setRenderTarget(this.rt[to]); renderer.render(this.quad, this.cam2 ||= new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)); };
     // twice: straight down for where it touches, then leaning away from the key light for the shadow it throws
-    for (const [lean, rt, w] of [[0, 0, 1], [1, 2, .62]]) {
-      this.depth.uniforms.lean.value = lean; scene.overrideMaterial = this.depth; renderer.setRenderTarget(this.rt[rt]); renderer.clear(); renderer.render(scene, this.cam); scene.overrideMaterial = null;
+    // a third time for the lenses alone: clear glass still keeps back a little light
+    for (const [lean, rt, w, layer] of [[0, 0, 1, 1], [1, 2, .62, 1], [1, 3, .5, 2]]) {
+      this.cam.layers.set(layer); this.depth.uniforms.lean.value = lean; scene.overrideMaterial = this.depth; renderer.setRenderTarget(this.rt[rt]); renderer.clear(); renderer.render(scene, this.cam); scene.overrideMaterial = null;
       pass(rt, 1, w, 0); pass(1, rt, 0, w); pass(rt, 1, .7 * w, 0); pass(1, rt, 0, .7 * w);
     }
-    renderer.setRenderTarget(null); renderer.setClearColor(bg, al); renderer.shadowMap.autoUpdate = shadows; rig.remove(this.cam);
+    this.cam.layers.set(1); renderer.setRenderTarget(null); renderer.setClearColor(bg, al); renderer.shadowMap.autoUpdate = shadows; rig.remove(this.cam);
   }
 }
 

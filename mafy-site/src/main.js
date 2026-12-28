@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { BRAND, COLORS } from './config.js';
 import { film, strike } from './film.js';
+import { focused } from './focus.js';
 import { glass } from './glass.js';
 import { Word, ready } from './space.js';
 import * as tryon from './tryon.js';
@@ -104,7 +105,7 @@ function studio(dark) {
   room?.dispose(); room = t; scene.environment = t.texture;
 }
 const soften = n => { key.shadow.mapSize.set(n, n); key.shadow.map?.dispose(); key.shadow.map = null; };
-const LIGHT = { level: .4, turn: 1.05 }; // turn: the photographed lamps stand left and right, never in front
+const LIGHT = { level: .35, turn: 1.05 }; // turn: the photographed lamps stand left and right, never in front
 
 const PITCH = { x: 20, y: 9.6 };
 let cols = 4;
@@ -138,7 +139,7 @@ const vec = (v, c) => { c.getRGB(tmp3, THREE.SRGBColorSpace); return v.set(tmp3.
 let clear = 0; // the room and the glass come to life once the opening is over
 function present(s, bg, ink, dt) {
   if (intro) {
-    clear = 0; nameW.visible = lookW.visible = false; reel.focus = cam.userData.reach; vec(reel.bgA, bg); if (wave) vec(reel.bgB, wave.bg);
+    clear = 0; hero.lens.depthWrite = false; nameW.visible = lookW.visible = false; reel.focus = cam.userData.reach; vec(reel.bgA, bg); if (wave) vec(reel.bgB, wave.bg);
     reel.edge.set(sweep.x.value, sweep.soft.value, SLANT, wave ? 1 : 0); glass.u_ref.value = 0; return film(renderer, scene, cam, reel);
   }
   clear = Math.min(1, clear + dt * .9); stand(s, bg, ink, dt);
@@ -151,8 +152,12 @@ function present(s, bg, ink, dt) {
     cam.layers.set(3); scene.overrideMaterial = flat; renderer.setRenderTarget(near); renderer.clear(); renderer.render(scene, cam); scene.overrideMaterial = null; cam.layers.set(0);
     renderer.setRenderTarget(null); renderer.shadowMap.autoUpdate = true;
   }
-  focus(1); renderer.render(scene, cam);
+  focus(1); hero.lens.depthWrite = true; // through the lenses things stay as sharp as the lens itself
+  // the closer the camera, the shallower its focus, as with a real macro lens
+  const depth = deep ? clamp(15 / (W / H < 1 ? s.tw : s.w || 99), .45, 2) * (1 - smooth(clamp(s.all * 4))) * smooth(clear) : 0;
+  depth > .02 ? focused(renderer, scene, cam, cam.userData.reach, depth) : renderer.render(scene, cam);
 }
+let deep = true; // dropped first on a device that cannot keep up
 function layout() {
   W = innerWidth; H = innerHeight; cam.aspect = W / H; cols = W / H > 1.15 ? 4 : W / H > .75 ? 3 : 2;
   renderer.setPixelRatio(dpr); renderer.setSize(W, H, false);
@@ -225,7 +230,7 @@ const CURVES = Object.fromEntries([...Object.keys(base), 'blur'].map(k => {
     return zoom ? Math.exp(y) : y;
   }];
 }));
-function light(on) { scene.environment = (on ? room : night).texture; key.intensity = on ? .95 : 0; windowLight.value = on ? 1 : .35; }
+function light(on) { scene.environment = (on ? room : night).texture; key.intensity = on ? 1.25 : 0; windowLight.value = on ? 1 : .35; }
 // The next colour arrives from the right behind a soft, slanted edge, over the backdrop and the glasses alike.
 let wave = null; const SLANT = .22, FEATHER = .16;
 function washIn(c) { if (wave) landed(); hero.dye(c); sweep.on.value = 1; wave = { t: 0, bg: new THREE.Color(c.bg) }; wash(0); }
@@ -290,6 +295,7 @@ async function start() {
   for (const on of [false, true]) { light(on); renderer.render(scene, cam); done(); }
   chorus.forEach(g => g.visible = false); sun.visible = false;
   for (;;) { const t = performance.now(); for (let i = 0; i < 3; i++) { renderer.render(scene, cam); done(); } if ((performance.now() - t) / 3 < 13 || dpr <= 1) break; dpr = Math.max(1, dpr - .5); layout(); }
+  if (dpr < 1.5) deep = false; else { focused(renderer, scene, cam, 20, .5); done(); }
   load = 1;
 }
 
@@ -314,7 +320,7 @@ let settle = 0, last = 0, slow = 0;
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(.05, (now - last) / 1000 || .016); 
-  if (now - last > 34 && now - last < 400) { if (++slow > 40 && dpr > 1) { dpr = Math.max(1, dpr - .5); slow = 0; layout(); } } else slow = Math.max(0, slow - 1);
+  if (now - last > 34 && now - last < 400) { if (++slow > 40 && (deep || dpr > 1)) { deep ? deep = false : dpr = Math.max(1, dpr - .5); slow = 0; layout(); } } else slow = Math.max(0, slow - 1);
   last = now;
   const ease = r => calm.matches ? 1 : 1 - Math.exp(-dt * r);
 
@@ -430,7 +436,7 @@ function route() {
 }
 addEventListener('hashchange', route);
 function wearIt() {
-  hero.pose(0, 0); hero.position.y = 0; hero.rotation.x = 0; ground.visible = false; rig.rotation.set(0, 0, 0); sun.visible = false; chorus.forEach(g => g.visible = false); nameW.visible = lookW.visible = false; glass.u_ref.value = 0;
+  hero.pose(0, 0); hero.position.y = 0; hero.rotation.x = 0; ground.visible = false; rig.rotation.set(0, 0, 0); sun.visible = false; chorus.forEach(g => g.visible = false); nameW.visible = lookW.visible = false; glass.u_ref.value = 0; hero.lens.depthWrite = false;
   tryon.open(); document.body.classList.add('trying');
 }
 $('#try').onclick = () => { if (!hero) return; location.hash = '#tryon'; wearIt(); tryon.camera(); };

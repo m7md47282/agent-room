@@ -84,8 +84,8 @@ function simplify(m, target, err) {
   return { P: new Float32Array(P), N: new Float32Array(N), I: new Uint32Array(J) };
 }
 console.time('sculpt');
-const front = nets(.027), right = arm(220, 7);
-const parts = { front: simplify(front, 72000, .0004), arm: simplify(right, 7000, .0006), frontLow: simplify(front, 5200, .01), armLow: simplify(right, 900, .01) };
+const front = nets(.02), right = arm(260, 9);
+const parts = { front: simplify(front, 120000, .00025), arm: simplify(right, 9000, .0005), frontLow: simplify(front, 5200, .01), armLow: simplify(right, 900, .01) };
 console.timeEnd('sculpt');
 
 // bake: how much sky each point sees (AO), and how thick the acetate is under it
