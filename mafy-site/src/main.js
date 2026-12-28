@@ -8,7 +8,7 @@ import * as tryon from './tryon.js';
 import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js';
 import studioFile from '../vendor/studio/studio.exr.js';
 import { eyeShape, CX } from './shape.js';
-import { Contact, Glasses, geometries, outline, sunPatch, sweep, windowLight, cast, fade } from './glasses.js';
+import { Contact, Glasses, geometries, outline, sunPatch, sweep, windowLight, cast, fade, BOXES, lamps } from './glasses.js';
 
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), mix = (a, b, t) => a + (b - a) * t;
@@ -34,6 +34,8 @@ const VIEWS = {
   side: { az: 84, el: 4, w: 36, tw: 20.5, z: -7.4 },
   folded: { az: -18, el: 16, w: 27, tw: 18.5, fold: 1 },
   sun: { az: -24, el: 28, w: 35, tw: 25, y: -1.4, z: 3, sun: 1 },
+  macro: { az: 30, el: 16, w: 9.5, tw: 8.2, x: 5.1, y: 1.1, z: -.4, oy: .27 }, // close enough to read the polish
+
 };
 for (const k in VIEWS) VIEWS[k] = { ...base, b: 1, floor: 1, ox: -.17, oy: .19, ...VIEWS[k] };
 const lerpShot = (a, b, t) => { const o = {}; for (const k in base) o[k] = mix(a[k], b[k], t); return o; };
@@ -90,7 +92,7 @@ function studio(dark) {
       fragmentShader: 'varying vec3 p;uniform vec3 c;void main(){float back=smoothstep(.75,-.6,p.z);gl_FragColor=vec4(c*(.1+.42*back*smoothstep(-.5,.1,p.y))+vec3(.05)*smoothstep(-.1,.9,p.y),1.);}' }));
     s.add(sky);
     // softboxes: one overhead, and two tall ones at the sides that draw long highlights down the edges
-    for (const [w, h, power, pos] of [[24, 11, 9, [-3, 19, 7]], [4.5, 26, 11, [-19, 4, 9]], [3, 26, 8, [18, 3, 5]]]) {
+    for (const [w, h, power, pos] of BOXES) {
       const soft = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.ShaderMaterial({ side: THREE.DoubleSide, transparent: true, uniforms: { i: { value: power } }, vertexShader: 'varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
         fragmentShader: 'varying vec2 v;uniform float i;void main(){vec2 q=smoothstep(vec2(0.),vec2(.1,.1),v)*smoothstep(vec2(0.),vec2(.1,.1),1.-v);gl_FragColor=vec4(vec3(1.,.985,.96)*i*(.6+.6*v.y),q.x*q.y);}' }));
       soft.position.set(...pos); soft.lookAt(0, 0, 0); s.add(soft);
@@ -154,7 +156,7 @@ function present(s, bg, ink, dt) {
   }
   focus(1); hero.lens.depthWrite = true; // through the lenses things stay as sharp as the lens itself
   // the closer the camera, the shallower its focus, as with a real macro lens
-  const depth = deep ? clamp(15 / (W / H < 1 ? s.tw : s.w || 99), .45, 2) * (1 - smooth(clamp(s.all * 4))) * smooth(clear) : 0;
+  const depth = deep ? clamp(6 / (W / H < 1 ? s.tw : s.w || 99), .3, .8) * (1 - smooth(clamp(s.all * 4))) * smooth(clear) : 0;
   depth > .02 ? focused(renderer, scene, cam, cam.userData.reach, depth) : renderer.render(scene, cam);
 }
 let deep = true; // dropped first on a device that cannot keep up
@@ -230,7 +232,7 @@ const CURVES = Object.fromEntries([...Object.keys(base), 'blur'].map(k => {
     return zoom ? Math.exp(y) : y;
   }];
 }));
-function light(on) { scene.environment = (on ? room : night).texture; key.intensity = on ? 1.25 : 0; windowLight.value = on ? 1 : .35; }
+function light(on) { scene.environment = (on ? room : night).texture; key.intensity = on ? 1.25 : 0; windowLight.value = on ? 1 : .35; lamps.value = on ? 1 : 0; }
 // The next colour arrives from the right behind a soft, slanted edge, over the backdrop and the glasses alike.
 let wave = null; const SLANT = .22, FEATHER = .16;
 function washIn(c) { if (wave) landed(); hero.dye(c); sweep.on.value = 1; wave = { t: 0, bg: new THREE.Color(c.bg) }; wash(0); }

@@ -55,6 +55,14 @@ export const sweep = { on: { value: 0 }, x: { value: 0 }, soft: { value: 1 }, sl
 export const cast = { value: new THREE.Color(1, 1, 1) }; // colour of the light in the room, used by the try-on
 import { glass, GLASS_HEAD, GLASS_LAST } from './glass.js';
 export const fade = { value: 0 }; // 1 in the try-on: the arms melt into the hair behind the ears
+// The studio's softboxes: [width, height, power, position]. The room's light is built from them, and polished surfaces
+// mirror them exactly, edge for edge, however close the camera comes.
+export const BOXES = [[24, 11, 9, [-3, 19, 7]], [4.5, 26, 11, [-19, 4, 9]], [3, 26, 8, [18, 3, 5]]];
+export const lamps = { value: 1 };
+const BOX_GLSL = 'vec3 lampsIn(vec3 r,float rough){ vec3 c=vec3(0.); float f=.22+rough*9.;' + BOXES.map(([w, h, power, pos]) => {
+  const P = new THREE.Vector3(...pos), z = P.clone().negate().normalize(), x = new THREE.Vector3(0, 1, 0).cross(z).normalize(), y = z.clone().cross(x), v = a => `vec3(${a.x.toFixed(5)},${a.y.toFixed(5)},${a.z.toFixed(5)})`;
+  return `{ float dn=dot(r,${v(z.clone().negate())}); if(dn>.02){ vec3 h=r*(${P.length().toFixed(4)}/dn)-${v(P)}; vec2 q=vec2(dot(h,${v(x)}),dot(h,${v(y)})), s=vec2(${(w / 2).toFixed(2)},${(h / 2).toFixed(2)});
+    vec2 e=smoothstep(vec2(0.),vec2(f),s-abs(q)); c+=vec3(1.,.985,.96)*${power.toFixed(1)}*(.6+.6*(q.y/s.y*.5+.5))*(1.-.16*dot(q/s,q/s))*e.x*e.y; } }`; }).join('') + ' return c; }';
 export const windowLight = { value: 1 }; // a tall studio window, reflected by lenses and polish as you move round
 
 // Acetate / lens material whose colour floods outward from the bridge.
@@ -62,7 +70,7 @@ function dyed(opts, lens) {
   const col = () => ({ value: new THREE.Color() }), u = { a: col(), b: col(), a2: col(), b2: col(), oa: { value: 1 }, ob: { value: 1 }, p: { value: 1 } };
   const m = new THREE.MeshPhysicalMaterial({ transparent: true, side: lens ? THREE.DoubleSide : THREE.FrontSide, ...opts });
   m.onBeforeCompile = s => {
-    for (const k in u) s.uniforms['u_' + k] = u[k]; s.uniforms.u_on = sweep.on; s.uniforms.u_x = sweep.x; s.uniforms.u_soft = sweep.soft; s.uniforms.u_slant = sweep.slant; s.uniforms.u_win = windowLight; s.uniforms.u_cast = cast; s.uniforms.u_fade = fade;
+    for (const k in u) s.uniforms['u_' + k] = u[k]; s.uniforms.u_on = sweep.on; s.uniforms.u_x = sweep.x; s.uniforms.u_soft = sweep.soft; s.uniforms.u_slant = sweep.slant; s.uniforms.u_win = windowLight; s.uniforms.u_cast = cast; s.uniforms.u_fade = fade; s.uniforms.u_lamps = lamps;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aD; attribute vec2 aB; varying float vD; varying vec2 vB; varying vec3 vO;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvD=aD; vB=aB; vO=position;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
@@ -71,7 +79,8 @@ function dyed(opts, lens) {
       float h3(vec3 p){p=fract(p*.3183+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
       float n3(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
         return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),
-          mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z);}`)
+          mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z);}
+      uniform float u_lamps; ${BOX_GLSL}`)
       .replace('#include <color_fragment>', `
         float n1=n3(vO*1.25+3.), nn=n1*.62+n3(vO*2.9)*.27+n3(vO*7.)*.11;
         float e=smoothstep(0.,1.1,u_p*24.-vD-nn*1.4);
@@ -80,12 +89,17 @@ function dyed(opts, lens) {
         diffuseColor.rgb=mix(mix(u_a,u_a2,sp),mix(u_b,u_b2,sp),e);
         diffuseColor.a=mix(u_oa,u_ob,e);
         ${lens ? 'diffuseColor.a=mix(.34,diffuseColor.a,vB.x);'
-          : 'diffuseColor.rgb*=.965+.07*n3(vO*vec3(.9,2.2,1.6)+9.);'}`)
+          : `diffuseColor.rgb*=.965+.07*n3(vO*vec3(.9,2.2,1.6)+9.);
+          { float px=length(fwidth(vO)), near=smoothstep(.014,.004,px); // seen only from very close: a few motes of dust, and the faint grain of cast acetate
+            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.86,.85,.82),smoothstep(.955,.985,n3(vO*70.))*.3*near);
+            diffuseColor.rgb*=1.+(n3(vO*vec3(26.,9.,26.))-.5)*.05*near; }`}`)
       .replace('#include <aomap_fragment>', lens ? `
         reflectedLight.indirectDiffuse*=.3+.7*vB.x; reflectedLight.indirectSpecular*=.35+.65*vB.x;
         { vec3 wr=inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix); float wx=wr.x/max(.2,wr.z)+wr.y*.55;
           float w=smoothstep(.02,.1,wx)*smoothstep(.62,.5,wx)*(1.-.8*smoothstep(.27,.285,wx)*smoothstep(.325,.31,wx))*smoothstep(.1,.5,wr.z)*smoothstep(-.6,.25,wr.y);
-          reflectedLight.indirectSpecular+=u_win*w*vec3(1.,.99,.97)*.1*vB.x; }` : `
+          reflectedLight.indirectSpecular+=u_win*w*vec3(1.,.99,.97)*.1*vB.x;
+          // the anti-glare coating sends back a faint green ghost of each lamp
+          reflectedLight.indirectSpecular+=lampsIn(wr,.012)*vec3(.3,1.,.55)*.0075*u_lamps*vB.x; }` : `
         float ao=vB.x, nv=saturate(min(dot(normal,normalize(vViewPosition)),dot(clearcoatNormal,normalize(vViewPosition)))), so=saturate(pow(nv+ao,2.)-1.+ao);
         so*=smoothstep(-.04,.28,nv); // the last sliver before the outline is thinner than a pixel: a full mirror there only sparkles
         // the lamp is close, so its light fades across the frame
@@ -96,6 +110,9 @@ function dyed(opts, lens) {
         { vec3 wr=inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix); float wx=wr.x/max(.2,wr.z)+wr.y*.55;
           float w=smoothstep(.02,.1,wx)*smoothstep(.62,.5,wx)*(1.-.8*smoothstep(.27,.285,wx)*smoothstep(.325,.31,wx))*smoothstep(.1,.5,wr.z)*smoothstep(-.6,.25,wr.y);
           clearcoatSpecularIndirect+=u_win*w*vec3(1.,.99,.97)*.17*so; }
+        // the lamps themselves, mirrored in the polish
+        { vec3 vd=normalize(vViewPosition); float nc=saturate(dot(clearcoatNormal,vd)), F=.04+.96*pow(1.-nc,5.);
+          clearcoatSpecularIndirect=clearcoatSpecularIndirect*mix(1.,.45,u_lamps)+lampsIn(inverseTransformDirection(reflect(-vd,clearcoatNormal),viewMatrix),material.clearcoatRoughness)*F*so*u_lamps*smoothstep(.0,.3,nc); }
         // light that enters behind and comes out here, deeper in colour the more acetate it crosses
         vec3 thru=pow(max(diffuseColor.rgb,vec3(.004)),vec3(.5+vB.y*1.5))*exp(-vB.y*1.6);
         reflectedLight.indirectDiffuse+=getIBLIrradiance(-normal)*RECIPROCAL_PI*thru*(.3+.7*ao)*.4;
@@ -120,7 +137,8 @@ function dyed(opts, lens) {
         float px=length(fwidth(vO)), fine=smoothstep(.02,.006,px);
         if(fine>0.){ vec3 a1=vec3(.94,.3,.17), a2=vec3(-.34,.9,.27), s1=vec3(dot(vO,a1)*64.,dot(vO,a2)*2.2,vO.z*2.2), s2=vec3(dot(vO,a2)*52.,dot(vO,a1)*1.8,vO.z*1.8+7.);
           float d1=n3(s1+vec3(.6,0.,0.))-n3(s1), d2=n3(s2+vec3(.6,0.,0.))-n3(s2);
-          clearcoatNormal=normalize(clearcoatNormal-normalMatrix*(a1*d1+a2*d2*.7)*.028*fine); } }`)
+          clearcoatNormal=normalize(clearcoatNormal-normalMatrix*(a1*d1+a2*d2*.7)*.028*fine);
+          vec3 q2=vO*34.; float e2=n3(q2); clearcoatNormal=normalize(clearcoatNormal-normalMatrix*(vec3(n3(q2+vec3(.3,0,0)),n3(q2+vec3(0,.3,0)),n3(q2+vec3(0,0,.3)))-e2)*.012*fine); } }`)
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.clearcoatRoughness=clamp(material.clearcoatRoughness+.05*n3(vO*vec3(3.,5.,3.))-.02,.04,1.);')
       .replace('uniform float u_win', 'uniform mat3 normalMatrix; uniform float u_win'); }; }
   if (lens) { const base = m.onBeforeCompile; m.onBeforeCompile = s => { base(s); Object.assign(s.uniforms, glass);
